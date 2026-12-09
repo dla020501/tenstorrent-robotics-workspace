@@ -6,9 +6,33 @@ Tenstorrent Blackhole에서 로보틱스 정책 21종의 원본 PyTorch·JAX 실
 |---|---|
 | 21종 비교표 | [CPU·NPU 결과 보기](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/viewer/policy_comparison/results) |
 | 포팅 코드와 연구 평가 | [실험별 수치와 실행 코드](https://blackhole-vla-training.dla6415.chatgpt.site/native-port#matrix) |
-| 시뮬레이터 rollout | [영상 13개](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/tree/main/rollouts) · [영상별 실험 조건](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/reports/rollout-videos.csv) |
+| 시뮬레이터 rollout | [README에서 영상 16개 재생](#rollout-영상) · [VLA·조작 정책 MP4 13개 다운로드](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/tree/main/rollouts) · [MAPush·decPLM 3개 다운로드](media) |
 | 텐서와 학습 결과 | [공개 데이터셋과 복원 예제](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results) |
 | 외부 가중치와 데이터 | [배포처와 접근 조건](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/sources/download-sources.csv) · [파일별 다운로드와 SHA-256](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/sources/file-hash-matches.csv) |
+
+## 직접 재현하기
+
+Linux에서 Git, FFmpeg와 Python을 준비한 뒤 다음 명령을 실행하세요. `videos`는 README의 원본 영상 16개를 검증합니다. `pusht-cpu`는 배포 가중치와 시연 데이터를 받아 CPU에서 **Diffusion Policy의 최종층을 두 번 학습하고 PushT를 새로 rollout**합니다. 이 실행에는 Python 3.12가 필요합니다.
+
+```bash
+git clone https://github.com/dla020501/tenstorrent-robotics-workspace.git
+cd tenstorrent-robotics-workspace
+./scripts/reproduce.sh videos
+./scripts/reproduce.sh pusht-cpu --strict --out reproduced/pusht-cpu
+```
+
+기준 결과는 **199스텝 성공, 최고 보상 1.0**입니다. 새 영상은 `reproduced/pusht-cpu/rollout.mp4`, 해시와 수치는 같은 디렉터리의 `result.json`에 저장됩니다.
+
+| 재현할 내용 | 케이스 또는 안내 |
+|---|---|
+| 기록된 VLA 행동을 LIBERO에 다시 적용 | `./scripts/reproduce.sh pi0-cpu` · `./scripts/reproduce.sh octo-port` |
+| ACT 배포 정책으로 ALOHA를 새로 rollout | `./scripts/reproduce.sh act-release --strict` |
+| VLA 7종의 가중치 기울기를 CPU에서 다시 계산 | `./scripts/reproduce.sh gradients-cpu` |
+| Blackhole x8 장치에서 새로 실행 | [장치 확인과 PushT 실행](docs/reproduce.md#blackhole에서-실행하기) · [VLA 7종 CPU·NPU 대조](docs/reproduce.md#vla-7종의-층-기울기-대조) |
+| VLA·조작 정책의 기록된 행동으로 시뮬레이션 실행 | [케이스별 명령·준비물·예상 결과](docs/reproduce.md#기록된-행동으로-물리-시뮬레이션-다시-돌리기) |
+| MAPush 300개 환경·decPLM 15개 에피소드 재채점 | `./scripts/reproduce.sh mapush-scores` · `./scripts/reproduce.sh decplm-scores` |
+
+[처음부터 따라 하는 설치·재현 안내](docs/reproduce.md) · [실행 스크립트](scripts/reproduce.sh) · [이번 실행에서 측정한 수치](reports/reproduction-checks.json)
 
 ## Rollout 영상
 
@@ -84,7 +108,31 @@ https://github.com/user-attachments/assets/4a70940a-ad2c-440e-9419-6305dfb70e9c
 
 </details>
 
-각 영상은 특정 초기 상태에서 녹화한 한 회차입니다. [프레임 수·실험 조건·파일 해시](reports/rollout-videos.csv)
+<details>
+<summary>MAPush · 같은 CPU 학습 가중치로 CPU·NPU 평가</summary>
+
+위는 CPU 평가, 아래는 Blackhole FP32 평가입니다. 시드 0의 환경 2에서 CPU는 1,002스텝에 시간 제한에 도달했고 NPU는 967스텝에 목표를 달성했습니다. 결과가 갈린 환경을 골라 촬영했습니다. 초기 상태를 맞춘 300개 전체 환경의 성공 횟수는 CPU **169/300**, NPU **159/300**입니다. [원래 영상 생성 코드](experiments/fp32-nov29/mid/paired_video.py)
+
+https://github.com/user-attachments/assets/73536af9-f933-4542-8aa7-bf1c46d99eb0
+
+</details>
+
+<details>
+<summary>decPLM · PhysX 시드 42100 · CPU와 NPU 학습·평가 영상 2개</summary>
+
+아래 두 영상은 CPU PhysX가 기록한 상태를 렌더링했습니다. 같은 초기 관측에서 두 실행 모두 700스텝을 마쳤고, 실험에서 정한 들어 올려 옮기기 기준을 충족하지 못했습니다. 세 시드와 다섯 학습·평가 조합 전체에서는 **4/15**회가 이 기준을 충족했습니다. [성공 판정 코드](experiments/fp32-nov29/decplm/score_fp32.py)
+
+**CPU 학습 · CPU 정책 평가**
+
+https://github.com/user-attachments/assets/38827ecc-2d9f-4aa7-8f86-9ec542b78a15
+
+**NPU 학습 · NPU 정책 평가**
+
+https://github.com/user-attachments/assets/51630eed-96b6-46b4-a0f6-994eb2e16915
+
+</details>
+
+영상별 조건과 SHA-256은 [VLA·조작 정책 13편](reports/rollout-videos.csv) 및 [MAPush·decPLM 3편](reports/marl-videos.csv)에서 확인할 수 있습니다.
 
 ## 실험 코드
 

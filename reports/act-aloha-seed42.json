@@ -1,0 +1,32 @@
+{
+  "release": {
+    "checkpoint_sha256": "b26261a1bca9be12d111b4b3e5103fccc2c46ff938d827a3b7d22bc92112993a",
+    "success": false,
+    "steps": 300,
+    "calls": 3,
+    "max_reward": 2.0,
+    "seed": 42,
+    "initial_observation_sha256": "e8e838bc5900b7fd66dd40a5c03e2adf1392a97416d10165cd42a7c8371eb210",
+    "applied_actions_sha256": "d0c91a18d9c064bc019f5a1f3619f5c766d7f0eba18cd8eac89d49bba80a689d"
+  },
+  "cpu": {
+    "checkpoint_sha256": "306a9c06aa8635ae2bf2c04dade7577e802831163de4f2a43cb525196687bb6d",
+    "success": false,
+    "steps": 300,
+    "calls": 3,
+    "max_reward": 2.0,
+    "seed": 42,
+    "initial_observation_sha256": "e8e838bc5900b7fd66dd40a5c03e2adf1392a97416d10165cd42a7c8371eb210",
+    "applied_actions_sha256": "6bf859f262f4fcc7cdb6da599806a807e5ffd91871d5cd75dec12750eadcd94a"
+  },
+  "tt": {
+    "checkpoint_sha256": "fbdb0e0a601422af80006f591b942d7ed39700d33bc4c6c9f6b2e7d903b59d32",
+    "success": false,
+    "steps": 300,
+    "calls": 3,
+    "max_reward": 2.0,
+    "seed": 42,
+    "initial_observation_sha256": "e8e838bc5900b7fd66dd40a5c03e2adf1392a97416d10165cd42a7c8371eb210",
+    "applied_actions_sha256": "2020ecb862147b69451cdf94261ba11a81b2e88ddca983367cb4f387518cd836"
+  }
+}

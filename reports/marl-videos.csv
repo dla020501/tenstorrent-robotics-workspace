@@ -1,0 +1,4 @@
+case,arm,steps,observed_success,file_in_rollouts,video_frames,duration_s,sha256,evaluation
+MAPush,CPU/TT,1002/967,false/true,mapush-seed0-env2.mp4,202,20.200000,99c6481d052d4915218ac6cd4055ab20b52f849832d442b44278e971a31d95a1,"Same CPU checkpoint and initial state. Top CPU, bottom device. Environment 2 selected for discordant outcomes."
+decPLM,cpu--cpu,700,false,decplm-cpu--cpu-42100.mp4,140,14.000000,7dfb6d964a60b977a01cc675078834eea0e5ca61b36ce38cf2bc226e5d893a3f,"Seed 42100, local sustained lift and move criterion. CPU PhysX recorded state rendering."
+decPLM,tt-xla--tt-xla,700,false,decplm-tt-xla--tt-xla-42100.mp4,140,14.000000,9dfb2e07ba89dc2dea996dbfb11ec5750c4dd541c88a1fc2f592b5a43fbca48f,"Seed 42100, local sustained lift and move criterion. CPU PhysX recorded state rendering."

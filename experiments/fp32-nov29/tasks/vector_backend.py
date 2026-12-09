@@ -18,7 +18,7 @@ class TTBackend:
             path=self.work/name;path.mkdir(exist_ok=True);env[key]=str(path)
         env.update(PJRT_DEVICE='TT',XLA_STABLEHLO_COMPILE='1')
         log=(self.work/'worker.log').open('w')
-        self.proc=subprocess.Popen(['/opt/venvs/forge/bin/python','-u',str(Path(__file__).with_name('worker.py')),self.sock,str(self.work)],cwd=self.work,env=env,stdout=log,stderr=log)
+        self.proc=subprocess.Popen([os.environ.get('TT_WORKER_PYTHON', '/opt/venvs/forge/bin/python'),'-u',str(Path(__file__).with_name('worker.py')),self.sock,str(self.work)],cwd=self.work,env=env,stdout=log,stderr=log)
         log.close()
         for _ in range(1200):
             if self.proc.poll() is not None:raise RuntimeError('worker exited during startup')

@@ -1,0 +1,17 @@
+.venv-*/
+reproduced/
+__pycache__/
+pusht-policy-*/
+pusht-replay-*/
+pi0-cpu-*/
+pi0-native-*/
+pi0-port-*/
+octo-cpu-*/
+octo-port-*/
+act-policy-*/
+act-replay-*/
+flow-42-*/
+flow-43-*/
+vla-gradients-*/
+mapush-scores-*/
+decplm-scores-*/

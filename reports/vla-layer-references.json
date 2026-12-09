@@ -1,0 +1,92 @@
+{
+  "humanvla": {
+    "provenance": "32 OMOMO 011 training samples; real proprioception and source student checkpoint, blank RGB/no language, supervised next-joint target.",
+    "activation_sha256": "ce924f0842a9d630afbfe5f05d452a511d6b66932653d2c23853450b9b214010",
+    "cotangent_sha256": "ee77b3e596855532b1f5a800550cd5c566d2c37cd61b86b5a3046fe270a39d68",
+    "learning_rate": 0.001,
+    "cpu_gradient_sha256": "8267d592b03a27024161631631f0caae8bd2551d527a9d13b8dc42c989b7f29f",
+    "historical_max_absolute_gradient_error": {
+      "native": 1.9622966647148132e-05,
+      "port": 4.6566128730773926e-09
+    },
+    "has_bias": true
+  },
+  "dexvla": {
+    "provenance": "Author diffusion loss on episode 47, window at step 24, noise seed 210. DexVLA PyTorch FP32 timestep adaptation, Stage 1, initialized last layer; Diffusion-VLA initialized U-Net from author code.",
+    "activation_sha256": "0e06c210c2fecf89bddbe1dc8c95cf0a118cfb22d617c309934ab62ebe2ad8a8",
+    "cotangent_sha256": "450aaf6c9d3d547f88c7828cb12f7092933fd0eead15502299ec38278e3148e1",
+    "learning_rate": 0.0001,
+    "cpu_gradient_sha256": "e7dc98b4e5782e64d48b6f8c878c89560bc62401ac9e58bc03a2c74ac81cdb06",
+    "historical_max_absolute_gradient_error": {
+      "native": 0.00021596252918243408,
+      "port": 3.725290298461914e-08
+    },
+    "has_bias": true
+  },
+  "divla": {
+    "provenance": "Author diffusion loss on episode 47, window at step 24, noise seed 210. DexVLA PyTorch FP32 timestep adaptation, Stage 1, initialized last layer; Diffusion-VLA initialized U-Net from author code.",
+    "activation_sha256": "b140ede8de9f507dd0029ae8cdfd92281afdb24d53a0cfa73a9bb4eec97a5be0",
+    "cotangent_sha256": "fae8555ed8270d02200755d334b02d92f5916a99e1b1a40fac8c383b0851e559",
+    "learning_rate": 0.0001,
+    "cpu_gradient_sha256": "33f2e713450a6e64f4ed89b0e3844c169fadf300a701de1220d3d3c5dd691ced",
+    "historical_max_absolute_gradient_error": {
+      "native": 0.0,
+      "port": 0.0
+    },
+    "has_bias": true
+  },
+  "dreamvla": {
+    "provenance": "Author DiT.loss and final linear, released LIBERO Object checkpoint, demo 8 frame 24, seed 33. Frozen vision uses original evaluation mixed precision.",
+    "activation_sha256": "3a1cdf99efd95121830ddea88740611cc303f077a0109f925922c48193236f2a",
+    "cotangent_sha256": "3e8c5c51de82c851442b8d855b931ac503b2554c7624aa2a2b5aca860f06fdff",
+    "learning_rate": 0.0001,
+    "cpu_gradient_sha256": "3db510149299bc22599d3258ed37394af7714ada91dd5236336d5e9b318dc677",
+    "historical_max_absolute_gradient_error": {
+      "native": 0.00014940649271011353,
+      "port": 7.450580596923828e-09
+    },
+    "has_bias": true
+  },
+  "edgevla": {
+    "provenance": "LIBERO Spatial demo 8 frame 24, full Qwen action-token CE through registered native EdgeVLA MLPProjector linear; initialized projector, replacement decoder.",
+    "activation_sha256": "30652e318942bede48381521a8e436345751cf3c8a83c4e116b6d8a36da52532",
+    "cotangent_sha256": "cf5d60c4d8b586951eedd5db589676d2649f860bab6f3167cfe8bff0845c8bcc",
+    "learning_rate": 0.0001,
+    "cpu_gradient_sha256": "63c813279567f562e32068ceef5957f80396bcf482f24eac754e31ee3a16132a",
+    "historical_max_absolute_gradient_error": {
+      "native": 0.002173781394958496,
+      "port": 4.172325134277344e-07
+    },
+    "has_bias": true
+  },
+  "smolvla": {
+    "provenance": "Author SmolVLA flow loss, LIBERO Object demo 46 at 32. First expert block gate_proj, recorded hidden state and actual incoming gradient with W of released checkpoint.",
+    "activation_sha256": "804137955ef50788c6bffa5539ee446096c097e99522c5445b5792bddcbae37d",
+    "cotangent_sha256": "bd66da644ab556c3f9195f635b402237aef3093adcd75c7498929bfb5aaf0340",
+    "learning_rate": 0.0001,
+    "cpu_gradient_sha256": "287dcace53055acf9caca97789e2fec88c94f4aa51c7dbf973a1387e965fbe29",
+    "historical_max_absolute_gradient_error": {
+      "native": 6.731133908033371e-06,
+      "port": 9.313225746154785e-10
+    },
+    "has_bias": false
+  },
+  "groot": {
+    "provenance": "Official N1.5 CategorySpecificLinear.forward from tag 4af2b622; captured LIBERO Object demo11 frame32 GGUF denoiser activations, selected embodiment output; output on real inputs. Backward uses a local next-action MSE on final 16x6 values, not the upstream flow-matching objective.",
+    "activation_sha256": "afea12cc5c23b9f6b447041796a71ac60bf6320d06dd2b4c436bb055d9dfb1f8",
+    "cotangent_sha256": "1230ce70f8b4a1486740da11fee3238035adcbbbdd85a544920d7d63f7ff6122",
+    "learning_rate": 0.0001,
+    "cpu_gradient_sha256": "52037d3bf87117fbc976dd7917947ef389699f06530ae0c66398399942286cf9",
+    "historical_max_absolute_gradient_error": {
+      "native": 0.0016644597053527832,
+      "port": 1.1920928955078125e-07
+    },
+    "has_bias": true,
+    "category": 31,
+    "parameter_shape": [
+      32,
+      1024,
+      32
+    ]
+  }
+}
