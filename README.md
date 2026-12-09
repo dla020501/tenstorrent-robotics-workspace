@@ -73,16 +73,33 @@
 
 ## 포팅 중 수정한 코드와 검증 결과
 
-| 관찰한 문제 | 코드에서 바꾼 부분 | 같은 조건으로 확인한 결과 |
-|---|---|---|
-| **ACT** · 첫 배치에서 NPU의 KL 손실이 무한대 | 20개 LayerNorm의 평균·분산을 FP32 쌍별 합산으로 계산하도록 순전파와 역전파를 교체. [구현](experiments/port-nov30/device-only-kernels/act_norm.py) · [같은 배치 대조](experiments/port-nov30/device-only-kernels/full.py) | 갱신 전 총손실이 NPU **∞ → 0.047992**, CPU **0.048999**. 별도 큐브 전달 rollout은 양쪽 모두 **0/1**. 전체 모델의 행렬 연산에는 TF32가 허용됐습니다. [측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/act.json) |
-| **Diffusion Policy · FlowPolicy** · 최종 Conv1d의 가중치 역전파 중단. 단일 스레드에서도 인덱스 버퍼 요청 132 B, 허용 64 B | 시간축의 1×1 합성곱을 선형 투영으로 바꾸고 가중치 기울기를 FP32 곱셈과 쌍별 합산으로 계산. [원본·포트 대조 코드](experiments/port-nov30/device-only-kernels/policy_compare.py) | 갱신 가중치의 CPU 대비 최대차는 PushT **3.73×10⁻⁹**, Hammer **0**. 같은 가중치의 rollout은 PushT 양쪽 **1/1**, Hammer 양쪽 **0/2**. [PushT 측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/diffusion-policy.json) · [Hammer 측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/flowpolicy.json) |
-| **MAPush** · 중간 정책의 FP32 학습 그래프에서 Huber·clamp의 FP64 비교 6개 발견 | Python 스칼라를 입력과 같은 자료형의 텐서 상수로 교체하고 컴파일된 그래프를 검사. [수정 전](experiments/fp32-nov29/mid/diagnostic/pilot_resident_ppo.py) · [수정 후](experiments/fp32-nov29/mid/resident_ppo.py) | 같은 PhysX 샘플 1,600개로 PPO·Adam을 10회 다시 실행. 각 장치에서 수정 전후 최종 가중치 텐서 **21/21**이 비트 단위로 일치. [실행 기록](experiments/fp32-nov29/mid/README.md) |
-| **SmolVLA** · 위치 인덱스를 만들 때 불리언 텐서에서 1을 빼며 원본 NPU 순전파 중단 | 마스크를 `int64`로 변환한 뒤 `cumsum`을 수행하도록 변경. [수정 코드](experiments/port-nov30/threeway/policies/smol_full.py) | 같은 두 카메라 입력에서 전체 정책 순전파와 최종층 SGD 1회 완료. 손실은 CPU **1.932294**, 수정 NPU **1.914286**. [측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/smolvla.json) |
-| **VLA-Adapter** · 같은 가중치에서 원본 CPU는 성공하고 FP32 NPU 포트는 실패 | NPU 포트와 동일한 곱셈·합산 순서를 CPU로 옮겨 대조군을 추가. [네 경로의 구현](experiments/port-nov30/threeway/heads/adapter_roll.py) | CPU 대조군도 NPU 포트와 **동일한 행동열**로 280스텝 실패. 원본 CPU는 128스텝, 원본층 NPU는 156스텝 성공. [행동 해시](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/vla-adapter.json) · [비교 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/native/adapter-threeway.mp4) |
-| **π₀** · 원본 전체 FP32 JAX 그래프가 `stablehlo.while` 변환에서 중단 | 최종 투영층을 분리하고 50스텝 입력을 64로 패딩. 손실 계산에서 패딩을 제외하고 NPU에서 기울기와 SGD를 계산. [최종층 구현](experiments/port-nov30/threeway/openpi/padded_readout.py) | 갱신된 최종층 가중치의 CPU 대비 최대차 **0**. 전체 그래프의 컴파일 오류는 남아 있습니다. [컴파일 기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/pi0-compiler.json) · [최종층 측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/pi0.json) |
+### ACT에서 첫 배치의 KL 손실이 무한대가 된 경우
 
-업스트림 파일을 직접 수정한 사례도 있습니다. **VLA-JEPA**에서는 Galaxy의 비전·언어·행동 커널이 사용할 코어 격자 폭을 최대 12로 제한했습니다. 패치 후 LIBERO 네 suite의 task 0은 CPU·NPU 모두 **4/4** 성공했고, task 1의 Goal 에피소드는 CPU 167스텝 성공, NPU 300스텝 실패였습니다. [변경 전후 diff](workspace/vla-jepa-rollout/npu/megakernel/grid-placement.patch) · [실행 스크립트](workspace/vla-jepa-rollout/npu/megakernel/start-galaxy.sh) · [에피소드별 결과](reports/changh95-comparison.json)
+같은 가중치·배치·잠재 잡음에서 첫 총손실은 CPU **0.048999**, 원본 NPU **∞**였습니다. LayerNorm 20개의 평균과 분산을 FP32 쌍별 합산으로 계산하도록 순전파와 역전파를 교체하자 NPU 첫 총손실이 **0.047992**로 돌아왔습니다. 전체 모델의 행렬 연산에는 TF32가 허용됐습니다. 별도 ALOHA 큐브 전달 rollout에서는 양쪽 모두 **0/1**이었습니다. [LayerNorm 구현](experiments/port-nov30/device-only-kernels/act_norm.py) · [같은 배치의 세 경로 대조](experiments/port-nov30/device-only-kernels/full.py) · [측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/act.json)
+
+### Diffusion Policy와 FlowPolicy의 최종 Conv1d 역전파
+
+두 정책 모두 NPU에서 최종 Conv1d의 가중치 기울기를 계산하다 중단됐습니다. 단일 스레드로 다시 실행한 로그에는 인덱스 버퍼 요청 **132 B**, 허용 **64 B**가 기록됐습니다. 시간축의 1×1 합성곱을 선형 투영으로 바꾸고 FP32 곱셈과 쌍별 합산으로 기울기를 계산했습니다. 갱신 가중치의 CPU 대비 최대차는 PushT **3.73×10⁻⁹**, Hammer **0**이었습니다. 같은 가중치의 rollout은 PushT 양쪽 **1/1**, Hammer 양쪽 **0/2**였습니다. [원본·포트 대조 코드](experiments/port-nov30/device-only-kernels/policy_compare.py) · [PushT 측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/diffusion-policy.json) · [Hammer 측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/flowpolicy.json)
+
+### MAPush의 FP32 학습 그래프에 생긴 FP64 비교
+
+중간 정책에서 Huber 손실과 clamp에 넘긴 Python 스칼라가 컴파일 과정에서 FP64 비교 6개를 만들었습니다. 입력과 같은 자료형의 텐서 상수로 교체한 뒤, 같은 PhysX 샘플 1,600개로 PPO와 Adam을 10회 다시 실행했습니다. 각 장치에서 수정 전과 후를 비교했을 때 최종 가중치 텐서 **21/21**이 비트 단위로 일치했습니다. [수정 전 코드](experiments/fp32-nov29/mid/diagnostic/pilot_resident_ppo.py) · [수정 후 코드와 그래프 검사](experiments/fp32-nov29/mid/resident_ppo.py) · [실행 기록](experiments/fp32-nov29/mid/README.md)
+
+### SmolVLA의 불리언 마스크 오류
+
+원본 NPU 경로는 위치 인덱스를 만들며 불리언 텐서에서 1을 빼는 곳에서 중단됐습니다. 마스크를 `int64`로 변환한 뒤 `cumsum`을 수행하자 같은 두 카메라 입력에서 전체 정책의 순전파와 최종층 SGD 1회를 마쳤습니다. 손실은 CPU **1.932294**, 수정 NPU **1.914286**이었습니다. [마스크 수정 코드](experiments/port-nov30/threeway/policies/smol_full.py) · [입력 해시·예외·수정 후 측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/smolvla.json)
+
+### VLA-Adapter의 합산 순서와 rollout 실패
+
+같은 가중치와 초기 상태에서 원본 CPU는 **128스텝**, 원본층 NPU는 **156스텝**에 성공했지만 FP32 NPU 포트는 **280스텝**에 시간 초과했습니다. 합산 순서의 영향을 확인하려고 NPU 포트와 같은 순서로 곱하고 더하는 CPU 대조군을 추가했습니다. 이 대조군도 NPU 포트와 **동일한 행동열**로 280스텝에 실패했습니다. [네 경로의 구현](experiments/port-nov30/threeway/heads/adapter_roll.py) · [행동 해시](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/vla-adapter.json) · [비교 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/native/adapter-threeway.mp4)
+
+### π₀의 전체 JAX 그래프 컴파일과 최종층 부분 포트
+
+원본 전체 FP32 그래프는 `stablehlo.while` 변환에서 중단됐습니다. 최종 투영층을 따로 꺼내 50스텝 입력을 64로 패딩하고, 손실 계산에서 패딩을 제외한 뒤 NPU에서 기울기와 SGD를 계산했습니다. 갱신된 최종층 가중치의 CPU 대비 최대차는 **0**이었습니다. 전체 그래프 컴파일은 이 환경에서 미해결입니다. [최종층 구현](experiments/port-nov30/threeway/openpi/padded_readout.py) · [컴파일 로그](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/pi0-compiler.json) · [전체 FP32와 최종층 측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/pi0.json)
+
+### 업스트림에 적용한 패치
+
+**VLA-JEPA**에서는 Galaxy의 비전·언어·행동 커널이 사용할 코어 격자 폭을 최대 12로 제한했습니다. 패치 후 LIBERO 네 suite의 task 0은 CPU·NPU 모두 **4/4** 성공했고, task 1의 Goal 에피소드는 CPU 167스텝 성공, NPU 300스텝 실패였습니다. [변경 전후 diff](workspace/vla-jepa-rollout/npu/megakernel/grid-placement.patch) · [실행 스크립트](workspace/vla-jepa-rollout/npu/megakernel/start-galaxy.sh) · [에피소드별 결과](reports/changh95-comparison.json)
 
 [decPLM 보상 함수의 인자 전달 수정](patches/workspace/workspace/Decentralized-Pinch-Lift-Move/drail_extensions/drail_extensions/research_bikram/mdp/rewards.py.patch) · [RDT2 학습 코드 수정](patches/workspace/workspace/RDT2/train.py.patch) · [TT-Metal·TTML 패치](patches/workspace/state/rdt2/metal-runtime-36dc937) · [커널별 재현 실험](experiments/fp32-nov29/kernel-audit)
 
