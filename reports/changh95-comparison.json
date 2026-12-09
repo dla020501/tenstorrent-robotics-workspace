@@ -1,0 +1,444 @@
+{
+  "audit_date_utc": "2026-12-09",
+  "scope": "Historical run attribution and recomputation from archived outputs. No new training or NPU policy inference in this audit.",
+  "account_catalog_counts": {
+    "models": 76,
+    "datasets": 0,
+    "spaces": 0
+  },
+  "gr00t_n15": {
+    "public_port": "https://huggingface.co/changh95/GR00T-N1.5-3B-p150/tree/a6a958d29f2a00ac3d608a667bd8f1d31cb49e15",
+    "public_port_source_files_checked_against_recorded_hashes": {
+      "code/models/experimental/gr00t/common/__init__.py": "bb5f6a98843cce68b76702f84b6a3aa3a3366c25264a8dc2da180a30c2bccb32",
+      "code/models/experimental/gr00t/common/checkpoint.py": "5b161bb0c7bba31e6c59e64b18eccd8e368633055f1302e861f605f97ea95952",
+      "code/models/experimental/gr00t/common/configs.py": "6536d91c05d15ea6ac262ad3f0b17d560d320785d240567d458df4cdec252510",
+      "code/models/experimental/gr00t/common/golden.py": "bd74bb00621893a674d68b33add127499e429ec8a41525480f3a9999c977428f",
+      "code/models/experimental/gr00t/common/normalization.py": "828761e958ef8585c2659112f64287990d63759e574019784965efc2dd835aa9",
+      "code/models/experimental/gr00t/common/pcc.py": "e968791696b1a36ec935da5b018f0ba268ebf1c28b8b27797e4d9edda556134f",
+      "code/models/experimental/gr00t/common/preprocessing.py": "5b39bf369680bcc38caa19ecd4979ae10d1a2f55b0be36f43fd4fa0b20394a99",
+      "code/models/experimental/gr00t/common/prompts.py": "4ab96a32e8fe19205fd571651048df47e0f36e9db780bd02b8acb8abe91320f2",
+      "code/models/experimental/gr00t/common/weights.py": "cdad7da4f977947dec678e947ab03d08d83cf41c6de62915e216956113c5ea54",
+      "code/models/experimental/gr00t/reference/__init__.py": "c4102c08b6999d8f97c5da55c2b853db8e58bffe24edefe9508563b5753597a0",
+      "code/models/experimental/gr00t/reference/action_head.py": "bbac508620382d4b5f43d02348de5357742ec55382e9a4737967eab1ab59b643",
+      "code/models/experimental/gr00t/reference/backbone.py": "7d8c755735d85ddfa3653b6e659ac2165f7816cc887a3e29d04ab668255a6f0d",
+      "code/models/experimental/gr00t/reference/model.py": "31cc3c7fc9a7f7f1a90f36370ca377bc34295aefc75d5b25f06b837428e5f377",
+      "code/models/experimental/gr00t/reference/projectors.py": "21c63f532ddcc06668731753725fcf99d4e79bcf0eadc9a978a02bd91c08a1fb",
+      "code/models/experimental/gr00t/reference/qwen3.py": "939f76cb13d42a5b8074445bc6492d7f61d455ace99650c3f2a132cb6e4d5699",
+      "code/models/experimental/gr00t/reference/qwen3vl_vision.py": "4487a34718f8720cec70809bec6a198b46a7e0f808b4f0e0b52fde508c9d003b",
+      "code/models/experimental/gr00t/reference/run_reference.py": "fb9aa8cdb29d8fecf11d29174378012a24f32c2e3772859cc7280b2fced11678",
+      "code/models/experimental/gr00t/reference/sampler.py": "94287fe75bff617155e32f77b682a88dcca04cfe53a38fa059d504d70dafdc64",
+      "code/models/experimental/gr00t/reference/siglip.py": "e2191f16aba1da7d9503caf79e8bec8c3f774b9efcca1e19c398ecd447828a23"
+    },
+    "weights": "https://huggingface.co/nvidia/GR00T-N1.5-3B/tree/869830fc749c35f34771aa5209f923ac57e4564e",
+    "local_demo_cpu_fp32_vs_published_nvidia_fp32_max_abs_rad": 1.1920928955078125e-06,
+    "local_cpu_arm_mse_rad2_recorded_next_16": 0.040352243529117496,
+    "hold_arm_mse_rad2": 0.012222123863241162,
+    "observations": 50,
+    "episodes": 5,
+    "local_full_public_port_npu_runs_in_these_comparisons": 0,
+    "publisher_reported_not_locally_repeated": {
+      "device_frame_median_pcc_vs_cpu": 0.99998,
+      "device_frame_min_pcc_vs_cpu": 0.96702,
+      "frames": 50
+    },
+    "primary_21_row": "NVIDIA author CategorySpecificLinear, LIBERO fine-tuned vrfai/vla.cpp activations; local FP32 port of layer, different checkpoint and embodiment from GR1."
+  },
+  "pi05": {
+    "public_port": "https://huggingface.co/changh95/pi05-base-bh-galaxy/tree/92e1864fc0f369124a29017c972f3bf053fc1d63",
+    "primary_21_row": "Separate pi0_libero model evaluated with openpi JAX. No matched same-weights comparison of pi0 against pi05.",
+    "cpu_source_files_checked_against_recorded_hashes": {
+      "eval/pi05_policy_server.py": "7cb7e2bf2731ef05ca2272e32766ab9318ccdf8644a30dec7a108dd7242f00e3",
+      "code/models/experimental/pi0_5/reference/__init__.py": "9dd51e7309c899bcd001f9e297674af648267a43ffe4d9df7e8de110fadeee03",
+      "code/models/experimental/pi0_5/reference/torch_denoise.py": "ca26b615d18cf3af2a065017e3df0efa862e341d887451a761c4ad8ff84b7a0f",
+      "code/models/experimental/pi0_5/reference/torch_gemma.py": "e494b8f1796e040882b52ebba3efe3b7da3ba792fd4ab0340af56cc1a9c08907",
+      "code/models/experimental/pi0_5/reference/torch_paligemma.py": "a43f7f7294a4c8cc24302224df120f6d2268a53c98ea3a64ea6b7ddd8da6f373",
+      "code/models/experimental/pi0_5/reference/torch_pi0_model.py": "e8c38b19e4bf1b9065ece1b7f6653354fa25675e954909952112a3ff142f6069",
+      "code/models/experimental/pi0_5/reference/torch_prefix.py": "cc3639e75e7fb6c4ec7d21d78a4750d965ed6430a5899229769b8f47e7affb8c",
+      "code/models/experimental/pi0_5/reference/torch_siglip.py": "d43be11b73e86c9898ed85611bf877e1f502cdde97c8d31c237f38f7893b100c",
+      "code/models/experimental/pi0_5/reference/torch_suffix.py": "5e4779cdebf26d70922ebdc37ecccc5eb4bc8a05d5068b8ef90fd1bcccd0bd7f",
+      "code/models/experimental/pi0_5/common/__init__.py": "f2b23700f053b9ba03c0db66c0568bc88ae83c117f2327e9c58c315e07f11be2",
+      "code/models/experimental/pi0_5/common/configs.py": "dedb09d74c0c3488bc30ad4169f276a76fcf07893300513577f600e40da147aa",
+      "code/models/experimental/pi0_5/common/device_open.py": "ed8763f797969adec17c7e1fe5a9dba5cd5a9055c2df8610e8151af4c037df22",
+      "code/models/experimental/pi0_5/common/fused_config.py": "d0e033f22594f49249192880e03598fe2c845e018c24e48bbe918068528b1114",
+      "code/models/experimental/pi0_5/common/fused_host.py": "ae0c31cdc82854d39c776d2bba90e415dd37b2e285200a513d83c0ca974ca1d9",
+      "code/models/experimental/pi0_5/common/kv_pack.py": "add9bfecbebc25766b62b6db1632fc8397275ffcc3c6f8b0b05b5fd348a16d54",
+      "code/models/experimental/pi0_5/common/mc_plan.py": "4514a8f1d1ede4cd8e859d807080064fa8ab6a1985654d5f7c785a06ab2406e1",
+      "code/models/experimental/pi0_5/common/multi_shape.py": "efee8769d1ba379548b69275dc900075028f27745f34cdde9be7fa592f54939e",
+      "code/models/experimental/pi0_5/common/split_trace.py": "4896f7bb069b158a2ab77710d736fd044fddfd46fb88a28b4f9d5ac0553a9b3b",
+      "code/models/experimental/pi0_5/common/utils.py": "2536bfc13e4e3495327c2bd853a8d182219ed4f990eeba17b771de809435ec2a",
+      "code/models/experimental/pi0_5/common/weight_loader.py": "3d04df148605a5789d3a17b9a19ba1ae880a28006a7793b4a2f237ee2bd8f145"
+    },
+    "reference_device_outputs_from": "publisher",
+    "local_npu_runs_in_this_comparison": 0,
+    "variants": {
+      "single_chip_v1": {
+        "observations": 24,
+        "mean_per_observation_PCC_first_7_normalized_action_channels": 0.9998623861998065,
+        "max_abs_first_7_normalized_action_channels": 0.04884624481201172,
+        "bitwise_equal_rows": 0,
+        "published_array": "https://huggingface.co/changh95/pi05-base-bh-galaxy/blob/92e1864fc0f369124a29017c972f3bf053fc1d63/data/raw_tt.npz"
+      },
+      "TP8_v1": {
+        "observations": 24,
+        "mean_per_observation_PCC_first_7_normalized_action_channels": 0.9998796050595798,
+        "max_abs_first_7_normalized_action_channels": 0.050269871950149536,
+        "bitwise_equal_rows": 0,
+        "published_array": "https://huggingface.co/changh95/pi05-base-bh-galaxy/blob/92e1864fc0f369124a29017c972f3bf053fc1d63/data/refs/tp-latency/raw_tp8.npz"
+      },
+      "TP8_MC": {
+        "observations": 24,
+        "mean_per_observation_PCC_first_7_normalized_action_channels": 0.9999625598974893,
+        "max_abs_first_7_normalized_action_channels": 0.04193416237831116,
+        "bitwise_equal_rows": 0,
+        "published_array": "https://huggingface.co/changh95/pi05-base-bh-galaxy/blob/92e1864fc0f369124a29017c972f3bf053fc1d63/data/refs/tp-latency/raw_mc_c2_l32_s32_h10_n10_libero.npz"
+      }
+    }
+  },
+  "pi0_ttnn_upstream_overlap": {
+    "comparison_base": "https://github.com/tenstorrent/tt-metal/tree/825e70b4fd7dc51a622eba42ee2e119e7aca5dcf/models/experimental/pi0",
+    "package": "https://huggingface.co/changh95/pi05-base-p150/tree/e2326a459d60574b739a853da6bda15e5049777a",
+    "method": "Same relative Python path under models/experimental/pi0 in both pinned repository trees; includes __init__.py. Excludes local Blackhole changes.",
+    "common_paths": 39,
+    "identical_git_blobs": 25,
+    "blobs": {
+      "models/experimental/pi0/__init__.py": {
+        "upstream": "18f127a642875d2dff1cb9fcb16ec9c6fd05bc04",
+        "package": "18f127a642875d2dff1cb9fcb16ec9c6fd05bc04"
+      },
+      "models/experimental/pi0/common/__init__.py": {
+        "upstream": "9c88e905b887e7ac20e42427bb73dae4ba813acb",
+        "package": "9c88e905b887e7ac20e42427bb73dae4ba813acb"
+      },
+      "models/experimental/pi0/common/configs.py": {
+        "upstream": "d4a6473bfddb6ad4334afc740a0fb8f482aad70a",
+        "package": "35a78abcc4e11d3a9197c538a2b9f0fd0db3faef"
+      },
+      "models/experimental/pi0/common/utils.py": {
+        "upstream": "7373caf46318115cbfd2145fbba66efcc985cccf",
+        "package": "ce56f7c7ab8b5353ca22973e6811ba5061d5ea14"
+      },
+      "models/experimental/pi0/common/weight_loader.py": {
+        "upstream": "e233d20d1175b046fbf81c419712fcd6ae93a666",
+        "package": "e9e4e1bd87c5e759dd173184bcafb31280e7a53c"
+      },
+      "models/experimental/pi0/reference/__init__.py": {
+        "upstream": "9e31fc28781f0337b34342e8968d3b21e5b24a75",
+        "package": "9e31fc28781f0337b34342e8968d3b21e5b24a75"
+      },
+      "models/experimental/pi0/reference/torch_denoise.py": {
+        "upstream": "de4c1d66f3e9727cde9e30529f9e5fa1e73bd9b6",
+        "package": "de4c1d66f3e9727cde9e30529f9e5fa1e73bd9b6"
+      },
+      "models/experimental/pi0/reference/torch_gemma.py": {
+        "upstream": "85d61ba1f2cffa0b4936e1a3c19bb92468a08220",
+        "package": "b8492941121470798df28e48ab2731282e6e5ad3"
+      },
+      "models/experimental/pi0/reference/torch_paligemma.py": {
+        "upstream": "cd2c1406242d508583a00538ce403bc4c3c773e9",
+        "package": "3cf36752401afcb21063a3d8b0cc919aac97d6fd"
+      },
+      "models/experimental/pi0/reference/torch_pi0_model.py": {
+        "upstream": "fbf1e4b5d4d31c96da13ab897753966e1bb8cce0",
+        "package": "d96503d5b1ca772ebcbe4037239a29f6403048ec"
+      },
+      "models/experimental/pi0/reference/torch_prefix.py": {
+        "upstream": "0669d4b17d3e110d396cb3009ebcce2d7cd1fb59",
+        "package": "0669d4b17d3e110d396cb3009ebcce2d7cd1fb59"
+      },
+      "models/experimental/pi0/reference/torch_siglip.py": {
+        "upstream": "7a83e4817796e44b7318db39a0305c125f239830",
+        "package": "7a83e4817796e44b7318db39a0305c125f239830"
+      },
+      "models/experimental/pi0/reference/torch_suffix.py": {
+        "upstream": "d8092ca35070ac23698123d6deee3f85fbebf5b1",
+        "package": "916e2d044ba35e6b2579e98d4c0c5350f8209b2b"
+      },
+      "models/experimental/pi0/tests/__init__.py": {
+        "upstream": "8c3b6ee957f33d28bdb263c1aff0b5b6768eaca1",
+        "package": "8c3b6ee957f33d28bdb263c1aff0b5b6768eaca1"
+      },
+      "models/experimental/pi0/tests/demo/extract_aloha_samples.py": {
+        "upstream": "ad0086e1f61b09b47dfad86cea06dd5dc8aa225f",
+        "package": "ad0086e1f61b09b47dfad86cea06dd5dc8aa225f"
+      },
+      "models/experimental/pi0/tests/demo/extract_libero_samples.py": {
+        "upstream": "39005468441284f8b70c02f0c40b74145bb2db16",
+        "package": "39005468441284f8b70c02f0c40b74145bb2db16"
+      },
+      "models/experimental/pi0/tests/demo/run_aloha_sim_demo.py": {
+        "upstream": "e6dc55b05289c70c8ea17cde27e9af23eea48151",
+        "package": "e6dc55b05289c70c8ea17cde27e9af23eea48151"
+      },
+      "models/experimental/pi0/tests/demo/run_libero_demo.py": {
+        "upstream": "8960952c39bbe015c78e767cb198ead4a6903e57",
+        "package": "8960952c39bbe015c78e767cb198ead4a6903e57"
+      },
+      "models/experimental/pi0/tests/demo/visualize_demo.py": {
+        "upstream": "8c4ca17d58539de8809c9eb8645cf9f4b4229b11",
+        "package": "8c4ca17d58539de8809c9eb8645cf9f4b4229b11"
+      },
+      "models/experimental/pi0/tests/download_pretrained_weights.py": {
+        "upstream": "8a9c8c48d01ac9ec7c17cf7744a4c05f40792434",
+        "package": "8a9c8c48d01ac9ec7c17cf7744a4c05f40792434"
+      },
+      "models/experimental/pi0/tests/pcc/__init__.py": {
+        "upstream": "07488e9633213ebb531e72d7270b35065f7ee151",
+        "package": "07488e9633213ebb531e72d7270b35065f7ee151"
+      },
+      "models/experimental/pi0/tests/pcc/run_all_pcc_tests.py": {
+        "upstream": "4c37d910dd75946d64be3f43240893f0871a5713",
+        "package": "4c37d910dd75946d64be3f43240893f0871a5713"
+      },
+      "models/experimental/pi0/tests/pcc/test_pcc_gemma.py": {
+        "upstream": "94aca8ea564592e3bc45fa0cd04b2312f400d254",
+        "package": "94aca8ea564592e3bc45fa0cd04b2312f400d254"
+      },
+      "models/experimental/pi0/tests/pcc/test_pcc_paligemma.py": {
+        "upstream": "f06a73b271cf531f3fc6003c25f1f08471f6573d",
+        "package": "75d18ff73006e3f718a81046b5095182eb2e53fb"
+      },
+      "models/experimental/pi0/tests/pcc/test_pcc_prefix.py": {
+        "upstream": "26c8315a54e61ec952ff072f2ef3cea5973db5f0",
+        "package": "26c8315a54e61ec952ff072f2ef3cea5973db5f0"
+      },
+      "models/experimental/pi0/tests/pcc/test_pcc_siglip.py": {
+        "upstream": "977297c75f226d697dd0fd5ff1c7b0aa4f1cd38b",
+        "package": "977297c75f226d697dd0fd5ff1c7b0aa4f1cd38b"
+      },
+      "models/experimental/pi0/tests/pcc/test_pcc_suffix.py": {
+        "upstream": "8f3932f71903ebea003fdfbf9f5e1d4fdf4fbc4d",
+        "package": "8f3932f71903ebea003fdfbf9f5e1d4fdf4fbc4d"
+      },
+      "models/experimental/pi0/tests/pcc/test_pcc_ttnn_pi0_model.py": {
+        "upstream": "d651de444adadc2730df583782eeb50f9025b191",
+        "package": "7cd26ea98f66e38dba2096d7967aca5b64163282"
+      },
+      "models/experimental/pi0/tests/perf/__init__.py": {
+        "upstream": "7c21c178073c66fdbdaa1963afdff135e1412de8",
+        "package": "7c21c178073c66fdbdaa1963afdff135e1412de8"
+      },
+      "models/experimental/pi0/tests/perf/test_perf_e2e.py": {
+        "upstream": "567821b757b152a18f27b050c046446373621929",
+        "package": "567821b757b152a18f27b050c046446373621929"
+      },
+      "models/experimental/pi0/tests/perf/test_perf_ttnn_pi0_model.py": {
+        "upstream": "2df2eaaa36d5be7649db66102a37ebba79f18172",
+        "package": "2df2eaaa36d5be7649db66102a37ebba79f18172"
+      },
+      "models/experimental/pi0/tt/__init__.py": {
+        "upstream": "d976c69ef876e77d8d12d0fcda26e155d8b8e056",
+        "package": "b9c754c0904940382d0253700ab726a092fd418b"
+      },
+      "models/experimental/pi0/tt/ttnn_common.py": {
+        "upstream": "7869b31ef5841fdabe8b0c04e226f1cac83a9f40",
+        "package": "1f9b79dc9e2daf2ae8fba6c3d0902e00a328ade9"
+      },
+      "models/experimental/pi0/tt/ttnn_gemma.py": {
+        "upstream": "1ab7fe4e1d63077ea7ab7e1568a2e852315cfaa5",
+        "package": "7fb8f54c6d76cd38dd97f4baa4fe8f70f3e95c2e"
+      },
+      "models/experimental/pi0/tt/ttnn_paligemma.py": {
+        "upstream": "6dfdf1767b7ee633ed434705e699654b2ca7171f",
+        "package": "0f12b5e4cd395c827ce365d17b26dda52ecb310a"
+      },
+      "models/experimental/pi0/tt/ttnn_pi0_model.py": {
+        "upstream": "070ab9fe9c3c6f393faf1e0dc3ab6130d9c2f213",
+        "package": "5bfe562e42b81a5960a9f0c9b3ed1dd4f1153bf5"
+      },
+      "models/experimental/pi0/tt/ttnn_prefix.py": {
+        "upstream": "fc48b295b5e0fb92ca57d0d362c0f0a3331fb897",
+        "package": "fc48b295b5e0fb92ca57d0d362c0f0a3331fb897"
+      },
+      "models/experimental/pi0/tt/ttnn_siglip.py": {
+        "upstream": "943473161d26b315a80375144d5649e62486fe83",
+        "package": "943473161d26b315a80375144d5649e62486fe83"
+      },
+      "models/experimental/pi0/tt/ttnn_suffix.py": {
+        "upstream": "46e98672f242a183b2cdf273ce7f70b3e06d3964",
+        "package": "46e98672f242a183b2cdf273ce7f70b3e06d3964"
+      }
+    }
+  },
+  "rdt2_fm": {
+    "public_port": "https://huggingface.co/changh95/rdt2-base-p150/tree/93e0e03be45ac35e4f6967b6d4ef8dee08db2981",
+    "fixture": "Bimanual UR5e example 0, noise seed 0, 24 by 20 action chunk. Mixed precision native to each implementation.",
+    "metric": "maximum absolute action position coordinate difference, mm",
+    "vs_sample_reference_mm": {
+      "worker": 0.5020517855882645,
+      "ttnn": 0.8888016454875469,
+      "ours": 5.526256747543812
+    },
+    "public_worker_vs_our_TTML_mm": 5.299912765622139,
+    "archived_action_file_sha256": {
+      "worker": "bf4d09af98e00c7435f7ea4d0b0403cfa59bda3108e6bcc4f30b2b94e804979e",
+      "ttnn": "656349102f21b573e0a8867c8ff64c1b6c8486f53e327410e73ebd4823986c37",
+      "ours": "f1b7c8f000175d28f017344e2bfd5299ff42f7be8cf208c6c6b6bb5cfc84d6bb"
+    }
+  },
+  "vla_jepa": {
+    "public_port": "https://huggingface.co/changh95/vla-jepa-base-p150/tree/43fb87df5edfe1e1362238733760f28fea25a763",
+    "libero_weights": "https://huggingface.co/lerobot/VLA-JEPA-LIBERO/tree/735d9f692981e286ade093b5046627eda876e5d0",
+    "task0_episode0_public_cpu_reference": [
+      {
+        "suite": "libero_10",
+        "task_id": 0,
+        "episode": 0,
+        "init_state_index": 0,
+        "env_seed": 7,
+        "noise_seed_base": 0,
+        "success": true,
+        "policy_steps": 269
+      },
+      {
+        "suite": "libero_goal",
+        "task_id": 0,
+        "episode": 0,
+        "init_state_index": 0,
+        "env_seed": 7,
+        "noise_seed_base": 0,
+        "success": true,
+        "policy_steps": 119
+      },
+      {
+        "suite": "libero_object",
+        "task_id": 0,
+        "episode": 0,
+        "init_state_index": 0,
+        "env_seed": 7,
+        "noise_seed_base": 0,
+        "success": true,
+        "policy_steps": 134
+      },
+      {
+        "suite": "libero_spatial",
+        "task_id": 0,
+        "episode": 0,
+        "init_state_index": 0,
+        "env_seed": 7,
+        "noise_seed_base": 0,
+        "success": true,
+        "policy_steps": 75
+      }
+    ],
+    "task0_episode0_public_npu_megakernel": [
+      {
+        "suite": "libero_10",
+        "task_id": 0,
+        "episode": 0,
+        "init_state_index": 0,
+        "env_seed": 7,
+        "noise_seed_base": 0,
+        "success": true,
+        "policy_steps": 269
+      },
+      {
+        "suite": "libero_goal",
+        "task_id": 0,
+        "episode": 0,
+        "init_state_index": 0,
+        "env_seed": 7,
+        "noise_seed_base": 0,
+        "success": true,
+        "policy_steps": 119
+      },
+      {
+        "suite": "libero_object",
+        "task_id": 0,
+        "episode": 0,
+        "init_state_index": 0,
+        "env_seed": 7,
+        "noise_seed_base": 0,
+        "success": true,
+        "policy_steps": 134
+      },
+      {
+        "suite": "libero_spatial",
+        "task_id": 0,
+        "episode": 0,
+        "init_state_index": 0,
+        "env_seed": 7,
+        "noise_seed_base": 0,
+        "success": true,
+        "policy_steps": 75
+      }
+    ],
+    "task1_episode1_public_npu": [
+      {
+        "suite": "libero_10",
+        "task_id": 1,
+        "episode": 1,
+        "init_state_index": 1,
+        "env_seed": 7,
+        "noise_seed_base": 0,
+        "success": true,
+        "policy_steps": 247
+      },
+      {
+        "suite": "libero_goal",
+        "task_id": 1,
+        "episode": 1,
+        "init_state_index": 1,
+        "env_seed": 7,
+        "noise_seed_base": 0,
+        "success": false,
+        "policy_steps": 300
+      },
+      {
+        "suite": "libero_object",
+        "task_id": 1,
+        "episode": 1,
+        "init_state_index": 1,
+        "env_seed": 7,
+        "noise_seed_base": 0,
+        "success": true,
+        "policy_steps": 120
+      },
+      {
+        "suite": "libero_spatial",
+        "task_id": 1,
+        "episode": 1,
+        "init_state_index": 1,
+        "env_seed": 7,
+        "noise_seed_base": 0,
+        "success": true,
+        "policy_steps": 97
+      }
+    ],
+    "task1_episode1_goal_public_cpu_reference": [
+      {
+        "suite": "libero_goal",
+        "task_id": 1,
+        "episode": 1,
+        "init_state_index": 1,
+        "env_seed": 7,
+        "noise_seed_base": 0,
+        "success": true,
+        "policy_steps": 167
+      }
+    ],
+    "local_device_change": "The Galaxy launcher imports the published megakernel with the x grid capped at 12 for vision, prefix, and expert (workspace/vla-jepa-rollout/npu/megakernel/grid-placement.patch)."
+  },
+  "check_command_external_inputs": {
+    "gr00t": {
+      "url": "https://huggingface.co/changh95/GR00T-N1.5-3B-p150/resolve/a6a958d29f2a00ac3d608a667bd8f1d31cb49e15/code/gr00t_p150/demo/n15/expected.json",
+      "sha256": "ead8195c7a5c336b0d4f3891044890d25146fa535da0befb2e492d7513a51832"
+    },
+    "rdt2": {
+      "url": "https://huggingface.co/changh95/rdt2-base-p150/resolve/93e0e03be45ac35e4f6967b6d4ef8dee08db2981/code/tt_rdt2/samples/ur5e_bimanual_example_0.reference.json",
+      "sha256": "793fdb54582b0d54fe9092997ed78daec25ce7a845e21810cfe78c968b2bd802"
+    },
+    "single_chip_v1": {
+      "url": "https://huggingface.co/changh95/pi05-base-bh-galaxy/resolve/92e1864fc0f369124a29017c972f3bf053fc1d63/data/raw_tt.npz",
+      "sha256": "bace4aa54b85926c5ab9320d8ae5acbc98a9b7a2b9a5002fe47c3fc400638adb"
+    },
+    "TP8_v1": {
+      "url": "https://huggingface.co/changh95/pi05-base-bh-galaxy/resolve/92e1864fc0f369124a29017c972f3bf053fc1d63/data/refs/tp-latency/raw_tp8.npz",
+      "sha256": "3afbc3b7db0659659e473b900fb8cc9ad1f9f6c21357226b1f356ada1ea9bcf6"
+    },
+    "TP8_MC": {
+      "url": "https://huggingface.co/changh95/pi05-base-bh-galaxy/resolve/92e1864fc0f369124a29017c972f3bf053fc1d63/data/refs/tp-latency/raw_mc_c2_l32_s32_h10_n10_libero.npz",
+      "sha256": "da71744972283ff2bbecce99bd8af99c8dfe3c7b3b6969a32f228401330751a0"
+    }
+  },
+  "local_output_archive_sha256": "debcb26c817bc7139227fe71725493d0afb17827a9d1046a4c89ad1f4a97287f"
+}

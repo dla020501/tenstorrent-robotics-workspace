@@ -7,6 +7,7 @@ if [[ $# -eq 0 || $1 == --help || $1 == -h ]]; then
 Usage: scripts/reproduce.sh CASE [options]
   videos                    Verify all 16 README videos.
   {mapush,decplm}-scores    Recompute outcomes from the recorded physics episodes.
+  changh95-check             Compare saved actions with the pinned changh95 references.
   devices                   List Linux device nodes and negotiated PCIe links.
   gradients-{cpu,native,port}   Recompute seven VLA layer gradients (--model selects one).
   pi0-{cpu,native,port,cpu-after-native,cpu-after-port}
@@ -28,6 +29,9 @@ case "$name" in
     videos) exec "${PYTHON:-python3}" scripts/verify_videos.py "$@";;
     devices) exec "${PYTHON:-python3}" scripts/tt_devices.py "$@";;
     mapush-scores) exec "${PYTHON:-python3}" scripts/marl_scores.py mapush "$@";;
+    changh95-check)
+        group=scores; version=3.12; venv=${SCORES_VENV:-"$root/.venv-scores"}
+        args=(scripts/check_changh95.py);;
     decplm-scores)
         group=scores; version=3.12; venv=${SCORES_VENV:-"$root/.venv-scores"}
         args=(scripts/marl_scores.py decplm);;

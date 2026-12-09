@@ -6,9 +6,37 @@ Tenstorrent Blackhole에서 로보틱스 정책 21종의 원본 PyTorch·JAX 실
 |---|---|
 | 21종 비교표 | [CPU·NPU 결과 보기](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/viewer/policy_comparison/results) |
 | 포팅 코드와 연구 평가 | [실험별 수치와 실행 코드](https://blackhole-vla-training.dla6415.chatgpt.site/native-port#matrix) |
+| 공개 포트 사용 여부 | [changh95 포트와 기존 실행 비교](#changh95-공개-포트와-실제-사용한-코드) |
 | 시뮬레이터 rollout | [README에서 영상 16개 재생](#rollout-영상) · [VLA·조작 정책 MP4 13개 다운로드](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/tree/main/rollouts) · [MAPush·decPLM 3개 다운로드](media) |
 | 텐서와 학습 결과 | [공개 데이터셋과 복원 예제](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results) |
 | 외부 가중치와 데이터 | [배포처와 접근 조건](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/sources/download-sources.csv) · [파일별 다운로드와 SHA-256](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/sources/file-hash-matches.csv) |
+
+## changh95 공개 포트와 실제 사용한 코드
+
+**21종 비교표에서 모델과 버전이 정확히 맞는 `changh95` 공개 배포판은 GR00T N1.5였습니다.** 이 배포판의 CPU 참조 코드를 실제로 실행했습니다. 비교표의 GR00T 학습 수치는 별도로 포팅한 LIBERO 행동 디코더에서 나왔습니다. π₀도 두 실험이 혼동되기 쉽습니다. README의 π₀ 영상 5개는 원본 openpi JAX 정책으로 생성했고, `changh95` 배포판에서 대조한 모델은 π₀.₅입니다. 2026-12-09에 계정의 공개 Hugging Face 모델 76개와 GitHub 저장소, 기존 실행 코드 및 결과를 대조했습니다. [Hugging Face 계정](https://huggingface.co/changh95) · [GitHub 저장소](https://github.com/changh95?tab=repositories) · [21종 비교표](reports/model-comparison.csv)
+
+| 모델 | 기존 실험에서 실행한 코드 | 확인한 차이 |
+|---|---|---|
+| **GR00T N1.5** | `changh95/GR00T-N1.5-3B-p150`의 **CPU FP32 참조 구현**으로 NVIDIA 베이스 가중치를 실행. 별도로 NVIDIA 원본 로더와 LIBERO 미세조정 가중치의 `CategorySpecificLinear`를 시험 | 같은 데모와 노이즈에서 공개 포트의 CPU 출력과 배포판에 수록된 NVIDIA FP32 기준 출력의 최대 차이는 **0.00000119 rad**. 원본 로더의 `flash_attn` 오류는 NVIDIA 코드에서 발생했습니다. 우리 LIBERO 행동층의 FP32 기울기는 CPU 대비 최대 차이 **1.19×10⁻⁷**이었습니다. GR1 포트와는 가중치·입출력·학습 목표가 달라 두 구현 간 전체 학습 오차는 미측정입니다. [공개 포트](https://huggingface.co/changh95/GR00T-N1.5-3B-p150/tree/a6a958d29f2a00ac3d608a667bd8f1d31cb49e15) · [기존 CPU 실행 코드](workspace/workspace/RDT2/experiments/compare_groot_p150_cpu.py) · [NVIDIA 원본 대조](experiments/port-nov30/threeway/groot-full/README.md) · [LIBERO 층과 가중치 출처](reports/vla-layer-references.json) |
+| **π₀ / π₀.₅** | π₀ 영상 5개는 `pi0_libero`와 openpi JAX를 사용했고 장치 대조는 최종 투영층에서 수행. 별도 π₀ TTNN 실험은 Tenstorrent의 `tt-metal` 구현에 Blackhole 패치를 적용. `changh95`의 π₀.₅ 실험은 Galaxy 배포판의 CPU 참조 코드와 배포자가 저장한 NPU 출력을 사용 | π₀.₅의 동일 관측·노이즈 24개에서 정규화한 행동 7축의 평균 상관계수는 공개 단일 칩 v1 **0.999862**, 8칩 TP8-MC **0.999963**. 최대 절대 차이는 각각 **0.04885**, **0.04193**입니다. π₀와 π₀.₅ 사이의 동일 가중치 비교값은 없습니다. [π₀ 영상 생성 코드](experiments/port-nov30/threeway/openpi/closed_loop.py) · [π₀ TTNN 패치](experiments/vla7/pi0_blackhole.patch) · [π₀.₅ 실행 코드](workspace/workspace/RDT2/experiments/compare_changh95_pi05_cpu.py) · [공개 Galaxy 포트](https://huggingface.co/changh95/pi05-base-bh-galaxy/tree/92e1864fc0f369124a29017c972f3bf053fc1d63) |
+| **OpenVLA · SmolVLA** | 앞선 전체 또는 가속 정책 실험에서 **Tenstorrent 조직의 TTNN 구현**을 사용. 21종 표의 OpenVLA 수치는 행동 어휘층, SmolVLA 수치는 expert MLP 층에서 얻음 | 이 두 모델 이름으로 배포된 `changh95` 포트와의 직접 비교 기록은 없습니다. [OpenVLA 실행 코드](experiments/vla7/official_openvla_model.py) · [SmolVLA 실행 코드](experiments/vla7/smol_native_roll.py) · [조직의 OpenVLA](https://github.com/tenstorrent/tt-metal/tree/825e70b4fd7dc51a622eba42ee2e119e7aca5dcf/models/experimental/openvla) · [조직의 SmolVLA](https://github.com/tenstorrent/tt-metal/tree/825e70b4fd7dc51a622eba42ee2e119e7aca5dcf/models/experimental/smolvla) |
+
+GR00T 공개 포트에는 실제 p150 추론 결과도 있습니다. **배포자 측정**은 같은 50프레임에서 NPU와 FP32 CPU의 행동 상관계수 중앙값 **0.99998**, 최솟값 **0.96702**입니다. **우리 측정**은 CPU로 5개 에피소드의 50개 관측을 다시 추론해 다음 16스텝 팔 행동과 대조한 MSE **0.040352 rad²**입니다. 이 로컬 실험의 공개 포트 NPU 실행은 **0회**였습니다. 같은 개발자는 N1.6·N1.7도 공개했습니다. N1.6에는 Unitree G1이 MuJoCo에서 사과를 옮기는 별도 rollout 영상이 있습니다. 21종 표의 버전은 N1.5입니다. [배포자 측정](https://huggingface.co/changh95/GR00T-N1.5-3B-p150/blob/a6a958d29f2a00ac3d608a667bd8f1d31cb49e15/README.md) · [우리 50프레임 실행](workspace/workspace/RDT2/experiments/compare_groot_p150_dataset_cpu.py) · [N1.6 G1 rollout 영상과 코드](https://github.com/changh95/GR00T-WholeBodyControl-TT/tree/c232f29326477ce433a7de3a77a0a673d0c45ca6) · [N1.6](https://huggingface.co/changh95/GR00T-N1.6-3B-p150) · [N1.7](https://huggingface.co/changh95/GR00T-N1.7-3B-p150)
+
+나머지 **17종**은 확인한 공개 카탈로그에서 같은 모델의 전용 `changh95` 포트를 찾지 못했고, 기존 실행 기록에서도 해당 포트 호출을 확인하지 못했습니다. **OpenVLA-OFT, HumanVLA, VLA-Adapter, MergeVLA, Diffusion-VLA, DexVLA, EdgeVLA, DreamVLA, RL4VLA, VLA-RFT, RLinf-VLA, ACT, Octo, Diffusion Policy, FlowPolicy, MAPush, decPLM**이 해당합니다. 유사한 이름의 X-VLA는 별도의 모델이고, Diffusion Planner는 자율주행 경로 계획 모델입니다. `tt_rsl_rl`은 RSL-RL용 학습 백엔드이며, MAPush·decPLM의 표 수치는 각각의 PPO 포트에서 나왔습니다. [X-VLA](https://huggingface.co/changh95/xvla-base-p150) · [Diffusion Planner](https://huggingface.co/changh95/diffusion-planner-p150) · [tt_rsl_rl](https://github.com/changh95/tt_rsl_rl) · [MAPush 코드](experiments/fp32-nov29/mid/resident_ppo.py) · [decPLM 코드](experiments/fp32-nov29/decplm)
+
+**21종 외에 공개 포트를 직접 실행한 사례**도 있습니다.
+
+| 모델 | 어느 부분을 사용했나 | 실측 결과 |
+|---|---|---|
+| **RDT2-FM** | `changh95/rdt2-base-p150`의 최적화 worker와 TTNN 추론을 실제 NPU에서 실행. 자체 TTML 구현과 같은 양팔 UR5e 샘플·시드로 비교. 별도 학습 실험에서는 공개 포트의 비전·언어 앞단에 자체 학습용 FM expert를 연결 | 기준 행동 대비 위치 좌표 최대 오차는 공개 worker **0.502 mm**, 공개 TTNN **0.889 mm**, 자체 TTML **5.526 mm**. **공개 worker와 자체 TTML을 직접 뺀 최대 차이는 5.300 mm**입니다. 각 구현의 원래 정밀도 설정으로 한 입력에서 다음 24스텝을 예측한 값입니다. [공개 포트](https://huggingface.co/changh95/rdt2-base-p150/tree/93e0e03be45ac35e4f6967b6d4ef8dee08db2981) · [공개 포트로 rollout하는 코드](workspace/workspace/RDT2/experiments/rollout_changh95_multitask.py) · [학습에 재사용한 부분](workspace/workspace/RDT2/tenstorrent/changh95_training.py) |
+| **VLA-JEPA** | 공개 p150 포트의 CPU 참조와 NPU megakernel을 사용. Galaxy 실행은 비전·언어·행동 커널의 코어 격자 폭을 최대 12로 제한하는 패치를 적용 | LIBERO 4개 suite에서 task 0·초기 상태 0은 CPU와 NPU 모두 **4/4 성공**. task 1·초기 상태 1에서 NPU는 **3/4 성공**했고, 같은 Goal 에피소드에서 **CPU는 167스텝 성공, NPU는 300스텝 실패**했습니다. [공개 포트](https://huggingface.co/changh95/vla-jepa-base-p150/tree/43fb87df5edfe1e1362238733760f28fea25a763) · [Galaxy 패치](workspace/vla-jepa-rollout/npu/megakernel/grid-placement.patch) · [실제 실행 진입점](workspace/vla-jepa-rollout/npu/megakernel/start-galaxy.sh) |
+
+아래 명령은 저장한 로컬 행동과 고정 리비전의 공개 기준 파일로 GR00T 데모, π₀.₅, RDT2 오차를 다시 계산합니다. Python 3.12와 인터넷 연결이 필요하며 NPU 없이 실행할 수 있습니다. GR00T 참조 구현 **19개**, π₀.₅ 참조·공통 코드 **20개**는 기존 실행 기록의 SHA-256을 공개 원본과 대조했습니다. 별도 π₀ TTNN 실험의 업스트림과 π₀.₅ p150 패키지 사이에는 같은 경로의 Python 파일 39개가 있고, 그중 25개의 내용이 일치합니다. [수치·에피소드별 결과·소스 해시](reports/changh95-comparison.json) · [재검산 코드](scripts/check_changh95.py) · [π₀.₅ p150 소스](https://huggingface.co/changh95/pi05-base-p150/tree/e2326a459d60574b739a853da6bda15e5049777a)
+
+```bash
+./scripts/reproduce.sh changh95-check
+```
 
 ## 직접 재현하기
 
