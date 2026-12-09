@@ -1,0 +1,18 @@
+--- a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/reader_cross_entropy_bw_interleaved_start_id.cpp
++++ b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/reader_cross_entropy_bw_interleaved_start_id.cpp
+@@ -24,7 +24,6 @@
+     constexpr uint32_t cb_mask_idx = tt::CBIndex::c_2;
+     constexpr uint32_t cb_max_mask_idx = tt::CBIndex::c_3;
+     constexpr uint32_t cb_reduction_scaler_idx = tt::CBIndex::c_4;  // used for reduction
+-    constexpr uint32_t cb_matmul_reduce = tt::CBIndex::c_9;
+ 
+     constexpr uint32_t block_size = get_compile_time_arg_val(0);
+     constexpr uint32_t Wt = get_compile_time_arg_val(1);
+@@ -52,7 +51,6 @@
+ 
+     generate_tile_with_bfloat16_value(
+         cb_reduction_scaler_idx, one);                  // generate tile with bfloat16 value 1.0 for reduction scaler
+-    generate_matmul_row_reduce_tile(cb_matmul_reduce);  // generate tile for matmul row reduce
+ 
+     const uint32_t tile_bytes = get_tile_size(cb_input_idx);
+     constexpr auto input_args = TensorAccessorArgs<6>();

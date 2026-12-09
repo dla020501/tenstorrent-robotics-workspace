@@ -1,0 +1,26 @@
+"""Fused Newton correctness and measured throughput, distinct from CPU speedup."""
+from pathlib import Path
+from statistics import median
+from .storage import ROOT,read_json
+from .decplm_parameter_world import digest
+from .mujoco_g29_status import closed,live
+
+
+def status(root):
+    root=Path(root);component=root/'batch-newton-sfpu-linear-v1';world=root/'batch-world-v1';timing=root/'batch-world-sfpu-linear-timing-v1'
+    c=read_json(component/'audit.json',{});w=read_json(world/'sfpu_linear-proof.json',{});t=read_json(timing/'audit.json',{});n=read_json(timing/'native.json',{});cpu=read_json(timing/'cpu.json',{})
+    def valid(a,name):
+        p=ROOT/'tt_isaac'/name
+        return bool(a.get('passed') and a.get('sources_sha256',{}).get(str(p))==digest(p) and closed(a.get('sources_sha256')))
+    component_ok=bool(valid(c,'mujoco_batch_newton_sfpu_linear_audit.py') and c.get('original_c_budget_preserved') and c.get('device_full_force_restoration_verified') and c.get('environments')==36 and c.get('distinct_cases')==33 and c.get('constraint_replays')==9 and c.get('newton_replays')==54)
+    trajectory=bool(component_ok and valid(w,'mujoco_batch_world_sfpu_linear_audit.py') and w.get('trace_schedule_verified') and w.get('independent_original_c_verified') and w.get('trace_allocation_tracking') and w.get('steps')==64 and w.get('environments')==256 and w.get('captured_programs')==10 and w.get('trace_replays')==[64]*6+[w.get('compact_calls'),w.get('compact_rounds'),w.get('full_calls'),w.get('full_rounds')] and w.get('maximum_qpos_error',1)<1e-4 and w.get('maximum_qvel_error',1)<1e-3)
+    measured=bool(trajectory and valid(t,'mujoco_batch_world_sfpu_linear_timing.py') and t.get('matched_accuracy_verified') and t.get('batch_size')==4 and t.get('steps')==64 and t.get('native_trials')==3 and t.get('cpu_trials')==6 and t.get('maximum_qpos_error',1)<1e-4 and t.get('maximum_qvel_error',1)<1e-3)
+    if measured:
+        try:
+            assert [r['trial'] for r in n['records']]==[0,1,2] and [(r['mode'],r['trial']) for r in cpu['records']]==[(m,i) for m in ('serial','parallel4') for i in range(3)]
+            elapsed=median(r['seconds'] for r in n['records']);cpus={m:median(r['seconds'] for r in cpu['records'] if r['mode']==m) for m in ('serial','parallel4')};ratio=min(cpus.values())/elapsed
+            assert elapsed>0 and all(v>0 for v in cpus.values()) and t['native_median_seconds']==elapsed and t['cpu_median_seconds']==cpus and t['cpu_speedup_ratio']==ratio and t['cpu_speedup_verified']==(ratio>1)
+        except (AssertionError,KeyError,TypeError,ValueError,ZeroDivisionError):measured=False
+    previous=read_json(root/'batch-world-opt2-timing-v1/audit.json',{});comparison=bool(measured and previous.get('passed') and closed(previous.get('sources_sha256')))
+    failed=read_json(world/'sfpu-audit.json',{})
+    return dict(previous_sfpu_failure=failed.get('error'),previous_sfpu_qvel_error=failed.get('maximum_qvel_error'),component_verified=component_ok,component_environments=36 if component_ok else 0,full_force_rows=37521 if component_ok else 0,trajectory_verified=trajectory,steps=64 if trajectory else 0,environments=256 if trajectory else 0,captured_programs=10 if trajectory else 0,original_routing_verified=bool(trajectory and w.get('original_routing_and_iterations_verified')),measurement_verified=measured,state='checked' if measured else n.get('state','pending'),native_environment_steps_per_second=t.get('native_environment_steps_per_second') if measured else None,cpu_environment_steps_per_second=t.get('cpu_environment_steps_per_second') if measured else None,cpu_speedup_ratio=t.get('cpu_speedup_ratio') if measured else None,cpu_speedup_verified=bool(measured and t['cpu_speedup_verified']),previous_npu_seconds=previous.get('native_median_seconds') if comparison else None,native_seconds=t.get('native_median_seconds') if measured else None,npu_time_reduction_fraction=1-t['native_median_seconds']/previous['native_median_seconds'] if comparison else None,live=live(n,'tt_isaac.mujoco_batch_world_sfpu_linear_timing'),complete_batched_physics_verified=False,error=n.get('error'),scope='Full-FP32 SFPU reductions in linear equations only; original search and FP64 direction retained; broader trajectories/task success/CPU acceleration remain separate')

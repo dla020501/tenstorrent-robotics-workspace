@@ -1,0 +1,68 @@
+from pathlib import Path
+p=Path('generate.py')
+s=p.read_text()
+def sub(a,b):
+    global s
+    assert a in s,a
+    s=s.replace(a,b)
+sub('from models import MODELS','from models import MODELS\nimport marl_views')
+sub('Blackhole에서 실측한 19개 로봇 정책의','Blackhole에서 조사한 로봇 정책 21종의')
+sub('원 실측 2026.11.24 UTC · 재촬영 2026.11.25 UTC','VLA·RL 실측 2026.11.24–25 UTC')
+sub("'none':'미측정'}","'none':'미측정','marl':'다중 로봇 RL'}")
+sub("order={k:i for i,k in enumerate(SLUG)}","""MARL, multi_clips = marl_views.load_evidence(HERE/'marl',DIST,addsource)
+SLUG.update({r['name']:r['slug'] for r in MARL})
+vids.extend(multi_clips)
+marl_views.write_matrix(MARL,DIST)
+order={k:i for i,k in enumerate(SLUG)}""")
+sub("'보조 평가':2}","'보조 평가':2,'다중 로봇 RL':3}")
+sub("    ref=src(v['reference']", "    if v['group']=='다중 로봇 RL':brief='실측 회차의 평가 기록과 연결'\n    ref=src(v['reference']")
+sub("    expanded=(",'''    if v.get('metric_text'):
+        outcome='<span class="pill '+('pass' if v['success'] is True else 'fail' if v['success'] is False else 'info')+'">'+E(v['metric_text'])+'</span>'
+    expanded=(''')
+sub('if v[\'success\'] is not None else f\'<span class="pill info">보상 {v["return_value"]:.3f}</span>\'','if v[\'success\'] is not None else (f\'<span class="pill info">보상 {v["return_value"]:.3f}</span>\' if v["return_value"] is not None else "")')
+sub("for rec in RECORDS:modelpage(rec)","""for rec in RECORDS:modelpage(rec)
+md = mistune.create_markdown(plugins=['table'])
+for r in MARL:
+    content=marl_views.model_page(r,by[r['name']],HERE/'marl',md,E,heading,link,titleblock,filelist,vc,dev)
+    write('models/'+r['slug']+'.html',frame(r['name'],'<div class="wrap">'+breadcrumb(r['name'],'../')+content+'</div>','../','results'))""")
+sub('counts=Counter(kind(m) for m in RECORDS)','counts=Counter(kind(m) for m in RECORDS)\ncounts["marl"]=len(MARL)\nclosed_loop_total=sum(len(r["episodes"]) for r in MARL)')
+sub('로봇 정책 19종','로봇 정책 21종')
+sub("('19','연구 대상'),('52','주 교차 rollout'),('12','오프라인 RL rollout'),('0/19','논문 규모 재현')","('21','연구 대상'),('52 + 12','VLA 주 비교 + 오프라인 RL 회차'),(str(closed_loop_total),'다중 로봇 폐루프 회차'),('0/21','논문 규모 재현')")
+sub("('data/results.csv','표 내려받기 · CSV'","('data/atlas-results.csv','표 내려받기 · CSV'")
+sub('열의 첫 장치는 학습, 둘째는 평가다. 성공·실패 옆 숫자는 종료까지 걸린 스텝 수다.','열의 첫 장치는 학습, 둘째는 평가다. VLA 행의 숫자는 종료 스텝, 다중 로봇 두 행의 분수는 성공 회차/평가 회차다.')
+sub('{19 if key=="all" else counts[key]}','{len(RECORDS)+len(MARL) if key=="all" else counts[key]}')
+sub('>19 / 19<','>21 / 21<')
+sub('aria-label="19종 학습','aria-label="21종 학습')
+sub("''.join(tbrow(m) for m in RECORDS)","''.join(tbrow(m) for m in RECORDS)+''.join(marl_views.matrix_row(r,by[r['name']],DATA['train_eval_order'],E,link) for r in MARL)")
+sub('시뮬레이터는 CPU에서 실행했다. 주 비교는 모델마다','표의 폐루프 물리는 CPU에서 실행했다. decPLM 장치 물리 검증은 별도 실험이다. 기존 19종의 주 비교는 모델마다')
+sub("hero+='</div><p class=\"note\">논문", """for r in MARL:
+    hero+='<article class="card"><h3>'+link('models/'+r['slug']+'.html',r['name'])+'</h3><p>'+E(r['finding'])+'</p></article>'
+hero+='</div><p class="note">논문""")
+sub('포팅할 연산과 평가 환경을 고정할 수 있는 추론·부분 학습 연구에서는 검증된 경로를 활용할 수 있다.','기존 정책의 추론·부분 학습 외에, CPU 물리와 장치 PPO를 결합한 다중 로봇 연구도 가능했다. 원본 시뮬레이터 호환성과 장기 학습 성능은 별도로 검증해야 한다.')
+sub('주 교차 평가, 오프라인 RL, 보조 실험을 조건별로','주 교차 평가, 오프라인 RL, 보조 실험과 다중 로봇 RL을 조건별로')
+sub("str(coverage['보조 평가'])+'편.", "str(coverage['보조 평가'])+' · 다중 로봇 RL '+str(coverage['다중 로봇 RL'])+'편.")
+sub("for s in ('주 교차 평가','오프라인 RL','보조 평가')","for s in ('주 교차 평가','오프라인 RL','보조 평가','다중 로봇 RL')")
+sub('표의 원 실측일은 11월 24일이다. 각 영상의','기존 19종은 11월 24일 실측 후 25일 재촬영했다. MAPush·decPLM은 25일 실행했다. 각 영상의')
+sub("report=md((STUDY/'report.ko.md').read_text())","""updated=(HERE/'marl/synthesis.md').read_text()+'\\n\\n'+(STUDY/'report.ko.md').read_text().replace('# Tenstorrent Blackhole에서 로보틱스·VLA 논문을 재현할 수 있는가','## 11월 24일 검증한 19종의 상세 보고서',1)
+write('data/report.ko.md',updated)
+report=md(updated)""")
+sub("link('data/evidence.zip','전체 근거 ZIP'","link('library.html','모델별 근거 ZIP'")
+sub("link('data/evidence.zip','전체 원 실험 자료 ZIP'","link('data/evidence.zip','기존 19종 원 실험 ZIP'")
+sub("link('data/study_results.json','전체 결과 JSON'","link('data/study_results.json','기존 19종 JSON'")
+sub("link('data/results.csv','결과표 CSV'","link('data/atlas-results.csv','전체 21종 CSV'")
+sub("lib+='<div class=\"actions\">'+src('provenance.json'","""lib+='<div class="actions">'+''.join(link('data/'+r['slug']+'-evidence.zip',r['name']+' 포팅·실측 ZIP','quietbutton') for r in MARL)+link('data/marl.json','다중 로봇 JSON','quietbutton')+link('data/marl-episodes.csv','시드별 CSV','quietbutton')+'</div>'
+lib+='<div class="actions">'+src('provenance.json'""")
+sub("for model,(slug,*_) in MODELS.items())","for model,slug in SLUG.items() if model in MODELS or model in [r['name'] for r in MARL])")
+sub("Built {len(MODELS)} model pages", "Built {len(MODELS)+len(MARL)} model pages")
+sub("body='<div class=\"wrap\">'+breadcrumb('실패와 미측정')", """for r in MARL:
+    for label,reason in r['limits']:
+        issues.append(('다중 로봇 RL',label,r['name'],[r['name']],reason))
+body='<div class="wrap">'+breadcrumb('실패와 미측정')""")
+sub("variant=v['group']", "variant=v['group']+v.get('protocol','')")
+sub("key=(v['model'],variant,", "if v['group']=='다중 로봇 RL' and not v['initial_hash']:continue\n    key=(v['model'],variant,")
+sub("if c['model']=='VLA-JEPA':suffix", "if c.get('protocol'):suffix+=' · '+c['protocol']\n    if c['model']=='VLA-JEPA':suffix")
+sub("for k in ('success','steps','video','poster','id')}","for k in ('success','steps','video','poster','id')} | {'metric_text':p[d].get('metric_text')}")
+sub("p['slug'] in [MODEL[0] for MODEL in MODELS.values()]","p['model'] in MODELS or p['model'] in [r['name'] for r in MARL]")
+sub("link(bundle_name,'재촬영 코드·기록 ZIP'", "link(bundle_name,'기존 19종·보조 실험 재촬영 ZIP'")
+p.write_text(s)
+p=Path('app.js');s=p.read_text().replace("badge.textContent=(item.success ? '성공 ' : '실패 ')+item.steps+'스텝';","badge.textContent=item.metric_text || (item.success ? '성공 ' : '실패 ')+item.steps+'스텝';").replace("badge.className='pill '+(item.success ? 'pass':'fail');","badge.className='pill '+(item.success===null ? 'info' : item.success ? 'pass':'fail');");p.write_text(s)

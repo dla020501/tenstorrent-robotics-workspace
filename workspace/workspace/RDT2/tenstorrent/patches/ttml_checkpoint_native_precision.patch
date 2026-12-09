@@ -1,0 +1,26 @@
+diff --git a/tt-train/sources/ttml/autograd/callback.cpp b/tt-train/sources/ttml/autograd/callback.cpp
+index 4bc42a3b..d2248ff5 100644
+--- a/tt-train/sources/ttml/autograd/callback.cpp
++++ b/tt-train/sources/ttml/autograd/callback.cpp
+@@ -13,7 +13,7 @@
+ namespace ttml::autograd {
+ 
+ TensorPtr autograd_callback(const TensorPtr& input, std::function<void()> callback) {
+-    auto out = create_tensor(input->get_value(), /* requires_grad */ false);
++    auto out = create_tensor(input->get_value(PreferredPrecision::NATIVE), /* requires_grad */ false);
+ 
+     GradFunction grad = [input, out, callback = std::move(callback)]() {
+         callback();
+diff --git a/tt-train/sources/ttml/models/common/transformer_common.hpp b/tt-train/sources/ttml/models/common/transformer_common.hpp
+index 40e043fd..97ee4983 100644
+--- a/tt-train/sources/ttml/models/common/transformer_common.hpp
++++ b/tt-train/sources/ttml/models/common/transformer_common.hpp
+@@ -53,7 +53,7 @@ autograd::TensorPtr memory_efficient_runner(
+     // define grad function and copy generator (in the state before forward pass)
+     autograd::GradFunction grad = [input, mask, out, forward_impl, generator]() mutable {
+         // detach input from existing graph
+-        auto input_detached = autograd::create_tensor(input->get_value());
++        auto input_detached = autograd::create_tensor(input->get_value(autograd::PreferredPrecision::NATIVE));
+         // enable gradients for the detached input so the graph is built during recomputation
+         input_detached->set_requires_grad(true);
+         // run forward pass again

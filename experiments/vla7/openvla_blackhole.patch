@@ -1,0 +1,160 @@
+diff --git a/models/experimental/openvla/tt/open_vla.py b/models/experimental/openvla/tt/open_vla.py
+index ea6c997..e1ea2ea 100644
+--- a/models/experimental/openvla/tt/open_vla.py
++++ b/models/experimental/openvla/tt/open_vla.py
+@@ -41,6 +41,8 @@ from ttnn.model_preprocessing import preprocess_model_parameters
+ import ttnn
+ from models.experimental.openvla.tt import tt_optimized_openvla_vision
+ from models.tt_transformers.demo.simple_text_demo import create_tt_page_table
++from models.ttt_compat.tt.common import Mode
++from models.ttt_compat.tt.load_checkpoints import convert_hf_qkv_to_meta_format
+ from models.tt_transformers.tt.common import (
+     PagedAttentionConfig,
+     get_block_size,
+@@ -288,7 +290,8 @@ def get_LLama2OpenVLAArgs(state_dict, use_bf16_lm_head=True):
+         def load_state_dict(self):
+             if state_dict is None:
+                 return super().load_state_dict()
+-            new_state_dict = map_openvla_hf_to_meta_keys(state_dict)
++            checkpoint = state_dict if self.use_hf_rope else convert_hf_qkv_to_meta_format(state_dict, self.head_dim)
++            new_state_dict = map_openvla_hf_to_meta_keys(checkpoint)
+             return new_state_dict
+ 
+         def weight_cache_path(self, dtype):
+@@ -296,8 +299,8 @@ def get_LLama2OpenVLAArgs(state_dict, use_bf16_lm_head=True):
+             # When OpenVLA weights are provided, use a different cache directory
+             if state_dict is not None:
+                 cache_suffix = {
+-                    ttnn.bfloat16: "tensor_cache_openvla_bf16",
+-                    ttnn.bfloat8_b: "tensor_cache_openvla_bfp8",
++                    ttnn.bfloat16: "tensor_cache_openvla_rope_aligned_bf16",
++                    ttnn.bfloat8_b: "tensor_cache_openvla_rope_aligned_bfp8",
+                 }[dtype]
+             else:
+                 # Fall back to default base Llama cache
+@@ -369,10 +372,8 @@ class OpenVLALanguageModel(GenerationMixin):
+                     OpGroup.SDPA_PREFILL: MathFidelitySetting.HIFI4,
+                     OpGroup.LI_O_DECODE: MathFidelitySetting.HIFI4,
+                     OpGroup.LI_O_PREFILL: MathFidelitySetting.HIFI4,
+-                    OpGroup.LI_FF1_FF3_DECODE: MathFidelitySetting.HIFI4,
+-                    OpGroup.LI_FF1_FF3_PREFILL: MathFidelitySetting.HIFI4,
+-                    OpGroup.LI_FF2_DECODE: MathFidelitySetting.HIFI4,
+-                    OpGroup.LI_FF2_PREFILL: MathFidelitySetting.HIFI4,
++                    OpGroup.LI_FF1_FF3: MathFidelitySetting.HIFI4,
++                    OpGroup.LI_FF2: MathFidelitySetting.HIFI4,
+                 },
+             }
+             model_opt = ModelOptimizations(settings)
+@@ -394,6 +395,9 @@ class OpenVLALanguageModel(GenerationMixin):
+         else:
+             # Single device: use default performance mode
+             selected_optimization = default_performance_config
++        force_bf16 = os.environ.get("OPENVLA_BLACKHOLE_FULL_BF16") == "1"
++        if force_bf16:
++            selected_optimization = full_bf16_config
+ 
+         self.generator_args_config = {
+             "num_devices": num_devices,
+@@ -427,7 +431,7 @@ class OpenVLALanguageModel(GenerationMixin):
+ 
+         # Get custom ModelArgs class for OpenVLA (loads OpenVLA weights instead of base Llama)
+         # Use BF16 LM head only for multi-device (N300/T3K) to avoid OOM on single device
+-        LLama2OpenVLAArgs = get_LLama2OpenVLAArgs(local_state_dict, use_bf16_lm_head=is_multi_device)
++        LLama2OpenVLAArgs = get_LLama2OpenVLAArgs(local_state_dict, use_bf16_lm_head=(is_multi_device or force_bf16))
+ 
+         for submesh in submesh_devices:
+             # Create custom ModelArgs for OpenVLA
+@@ -651,8 +655,8 @@ class OpenVLALanguageModel(GenerationMixin):
+             inputs_embeds = ttnn.pad(inputs_embeds, [(0, 0), (0, 0), (0, padding), (0, 0)], 0)
+ 
+         tt_rot_mats_prefill_global = [
+-            self.model[0].rope_setup.cos_matrix[:, :, : inputs_embeds.shape[2], :],
+-            self.model[0].rope_setup.sin_matrix[:, :, : inputs_embeds.shape[2], :],
++            self.model[0].rope_setup.cos_matrix_prefill[:, :, : inputs_embeds.shape[2], :],
++            self.model[0].rope_setup.sin_matrix_prefill[:, :, : inputs_embeds.shape[2], :],
+         ]
+         page_table_user = self._get_prefill_user_page_table(self.page_table, self.tt_kv_cache[0], seq_len)
+         tt_page_table = ttnn.from_torch(
+@@ -667,7 +671,7 @@ class OpenVLALanguageModel(GenerationMixin):
+             inputs_embeds,
+             None,
+             rot_mats_global=tt_rot_mats_prefill_global,
+-            mode="prefill",
++            mode=Mode.PREFILL,
+             page_table=tt_page_table,
+             kv_cache=self.tt_kv_cache[0],
+             get_last_token=((seq_len - 1) // 32) * 32,
+@@ -688,12 +692,13 @@ class OpenVLALanguageModel(GenerationMixin):
+         current_pos = torch.tensor([seq_len], dtype=torch.int32)
+         # Convert prefilled_token to int32 for TT compatibility
+         out_tok = prefilled_token.to(torch.int32).view(1)  # Ensure shape [1] and int32
+-        output_toks = []
++        # The prefill predicts the first action coordinate. Decode the remaining coordinates.
++        output_toks = [output_logits.cpu().reshape(1, 1, -1)]
+         CHECKPOINTS.checkpoint("end_PREFILL")
+         decode_tokens = [prefilled_token.item()]
+ 
+         # Use cropped page_table_user for decode (same as prefill)
+-        for i in range(self.num_actions):
++        for i in range(self.num_actions - 1):
+             # Run decode forward
+             # CUse self.tt_kv_cache[0] to match what prefill write to
+             # Prefill: model[0].forward(..., kv_cache=self.tt_kv_cache[0], ...)
+@@ -1552,39 +1557,24 @@ class TTOpenVLAForActionPrediction(PrismaticForConditionalGeneration, Generation
+         if not hasattr(self.language_model, "tt_kv_cache"):
+             return
+ 
+-        reset_count = 0
+-        error_count = 0
+-
+-        # tt_kv_cache is structured as: [model_id][layer_tensors]
+-        # where layer_tensors can be a list of [k_cache, v_cache] for each layer
+-        for model_idx, kv_cache_per_model in enumerate(self.language_model.tt_kv_cache):
+-            if kv_cache_per_model is None:
+-                continue
+-
+-            # kv_cache_per_model is a list of layer caches
+-            # Each layer cache is typically [k_cache, v_cache]
+-            def reset_tensor(tensor, path=""):
+-                nonlocal reset_count, error_count
+-                if tensor is None:
+-                    return
+-                if isinstance(tensor, (list, tuple)):
+-                    for idx, t in enumerate(tensor):
+-                        reset_tensor(t, f"{path}[{idx}]")
+-                    return
+-                # It's an actual tensor
+-                try:
+-                    shape = tensor.shape
+-                    dtype = tensor.dtype
+-                    layout = tensor.layout
+-                    # Create zeros and copy to cache
+-                    zeros = ttnn.zeros(shape, dtype=dtype, device=self.ttnn_device, layout=layout)
+-                    ttnn.copy(zeros, tensor)
+-                    ttnn.deallocate(zeros)
+-                    reset_count += 1
+-                except Exception as e:
+-                    error_count += 1
+-
+-            reset_tensor(kv_cache_per_model, f"[{model_idx}]")
++        # Caches are dense zero-initialized tensors. Reuse a zero source per layout
++        # so the host does not recreate and convert it for each decoder layer.
++        if not hasattr(self, "_kv_zero_sources"):
++            self._kv_zero_sources = {}
++        def clear(cache):
++            if isinstance(cache, (tuple, list)):
++                for entry in cache:
++                    clear(entry)
++                return
++            if cache is None:
++                return
++            spec = (tuple(cache.shape), cache.dtype, cache.layout)
++            if spec not in self._kv_zero_sources:
++                self._kv_zero_sources[spec] = ttnn.zeros(
++                    cache.shape, dtype=cache.dtype, layout=cache.layout, device=self.ttnn_device
++                )
++            ttnn.copy(self._kv_zero_sources[spec], cache)
++        clear(self.language_model.tt_kv_cache)
+ 
+     def predict_action(
+         self,

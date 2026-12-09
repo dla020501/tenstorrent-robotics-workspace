@@ -1,0 +1,72 @@
+diff --git a/tt-train/sources/ttml/autograd/tensor.cpp b/tt-train/sources/ttml/autograd/tensor.cpp
+index cf4c177d..ef7fbec8 100644
+--- a/tt-train/sources/ttml/autograd/tensor.cpp
++++ b/tt-train/sources/ttml/autograd/tensor.cpp
+@@ -59,7 +59,13 @@ void Tensor::add_grad(const ttnn::Tensor& grad) {
+     // It is important to not use inline addition here
+     // m_grad might share memory with other tensors
+     constexpr ttsl::Span<const ttnn::operations::unary::EltwiseUnaryWithParam> none{};
+-    m_grad = ttnn::add(m_grad, grad, std::nullopt, std::nullopt, std::nullopt, none, none, none);
++    // BF16 training gradients need round-to-nearest-even. The default FPU
++    // fast path can bias repeated accumulation across shared conditions.
++    const std::optional<bool> accurate_bf16 =
++        m_grad.dtype() == ttnn::DataType::BFLOAT16 && grad.dtype() == ttnn::DataType::BFLOAT16
++            ? std::optional<bool>{false}
++            : std::nullopt;
++    m_grad = ttnn::add(m_grad, grad, std::nullopt, std::nullopt, std::nullopt, none, none, none, accurate_bf16);
+ }
+ 
+ void Tensor::backward(bool retain_graph) {
+diff --git a/tt-train/sources/ttml/ops/binary_ops.cpp b/tt-train/sources/ttml/ops/binary_ops.cpp
+index 5df69959..b4496a77 100644
+--- a/tt-train/sources/ttml/ops/binary_ops.cpp
++++ b/tt-train/sources/ttml/ops/binary_ops.cpp
+@@ -104,8 +104,12 @@ autograd::TensorPtr operator+(const autograd::TensorPtr& a, const autograd::Tens
+     auto out = autograd::create_tensor();
+ 
+     constexpr ttsl::Span<const ttnn::operations::unary::EltwiseUnaryWithParam> none{};
++    const std::optional<bool> accurate_bf16 =
++        a->get_value().dtype() == ttnn::DataType::BFLOAT16 && b->get_value().dtype() == ttnn::DataType::BFLOAT16
++            ? std::optional<bool>{false}
++            : std::nullopt;
+     out->set_value(
+-        ttnn::add(a->get_value(), b->get_value(), std::nullopt, std::nullopt, std::nullopt, none, none, none));
++        ttnn::add(a->get_value(), b->get_value(), std::nullopt, std::nullopt, std::nullopt, none, none, none, accurate_bf16));
+     autograd::GradFunction grad = [a, b, out]() {
+         if (was_broadcasted(a, out->get_grad())) {
+             a->add_grad(unbroadcast_grad(a, out->get_grad()));
+@@ -127,7 +131,13 @@ autograd::TensorPtr operator+(const autograd::TensorPtr& a, const autograd::Tens
+ autograd::TensorPtr operator-(const autograd::TensorPtr& a, const autograd::TensorPtr& b) {
+     auto out = autograd::create_tensor();
+ 
+-    out->set_value(ttnn::subtract(a->get_value(), b->get_value()));
++    constexpr ttsl::Span<const ttnn::operations::unary::EltwiseUnaryWithParam> none{};
++    const std::optional<bool> accurate_bf16 =
++        a->get_value().dtype() == ttnn::DataType::BFLOAT16 && b->get_value().dtype() == ttnn::DataType::BFLOAT16
++            ? std::optional<bool>{false}
++            : std::nullopt;
++    out->set_value(ttnn::subtract(
++        a->get_value(), b->get_value(), std::nullopt, std::nullopt, std::nullopt, none, none, none, accurate_bf16));
+     autograd::GradFunction grad = [a, b, out]() {
+         if (was_broadcasted(a, out->get_grad())) {
+             a->add_grad(unbroadcast_grad(a, out->get_grad()));
+@@ -154,16 +164,16 @@ autograd::TensorPtr operator*(const autograd::TensorPtr& a, const autograd::Tens
+     out->set_value(ttnn::multiply(
+         a->get_value(),
+         b->get_value(),
+-        /* fast_and_approximate_mode*/ true));
++        /* fast_and_approximate_mode*/ false));
+     autograd::GradFunction grad = [a, b, out]() {
+         auto a_grad = ttnn::multiply(
+             out->get_grad(),
+             b->get_value(),
+-            /* fast_and_approximate_mode*/ true);
++            /* fast_and_approximate_mode*/ false);
+         auto b_grad = ttnn::multiply(
+             out->get_grad(),
+             a->get_value(),
+-            /* fast_and_approximate_mode*/ true);
++            /* fast_and_approximate_mode*/ false);
+ 
+         if (was_broadcasted(a, a_grad)) {
+             a->add_grad(unbroadcast_grad(a, a_grad));

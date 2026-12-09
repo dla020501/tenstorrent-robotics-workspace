@@ -1,0 +1,23 @@
+--- a/kernels/mk_brisc.cpp
++++ b/kernels/mk_brisc.cpp
+@@ -579,6 +579,9 @@
+             ln_land(xn);
+             cb_wait_front(CB_OUT16, 4);
+             Seg s = {get_read_ptr(CB_OUT16), cb_base(CB_O) + me.c * T16, T16};
++            const auto dbg_dest = TensorAccessor(acc_dbg, ca(C_DBG));
++            noc_async_write(s.src, dbg_dest.get_noc_addr(40 + k * N_D1 + me.c), T16);
++            noc_async_write_barrier();
+             deposit(me.hubx, me.huby, &s, 1, W_D1);
+             cb_pop_front(CB_OUT16, 4);
+         }
+--- a/kernels/mk_defs.hpp
++++ b/kernels/mk_defs.hpp
+@@ -104,7 +104,7 @@
+ // dbg buffer tiles (fp32): velocity of step k at k (k < NSTEP_MAX), the owner's tile-0 constant at DBG_C0 + n
+ constexpr uint32_t DBG_V = 0;
+ constexpr uint32_t DBG_C0 = 16;
+-constexpr uint32_t N_DBG = 40;
++constexpr uint32_t N_DBG = 168;
+ 
+ // ---------------------------------------------------------------- sync words (index into CB_SYNC, 16 B apart)
+ // Cumulative counters, zeroed once per launch before the boot barrier. Every exchange is a GATHER + RELAY: the

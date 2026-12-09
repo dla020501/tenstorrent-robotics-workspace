@@ -1,0 +1,70 @@
+--- a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/cross_entropy_bw_program_factory.cpp
++++ b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/cross_entropy_bw_program_factory.cpp
+@@ -40,7 +40,7 @@
+ constexpr auto kMaxValueAfterReductionCbIndex = tt::CBIndex::c_6;
+ constexpr auto kExpSumBeforeReductionCbIndex = tt::CBIndex::c_7;
+ constexpr auto KExpSumAfterReductionCbIndex = tt::CBIndex::c_8;
+-constexpr auto kMatMulCbIndex = tt::CBIndex::c_9;
++constexpr auto kPreciseOutputCbIndex = tt::CBIndex::c_9;
+ constexpr auto kOutputCbIndex = tt::CBIndex::c_10;
+ 
+ constexpr uint32_t kNumTargetIndexesTiles = 2U;
+@@ -179,8 +179,9 @@
+         device->l1_size_per_core() - device->allocator()->get_base_allocator_addr(tt::tt_metal::HalMemType::L1);
+ 
+     const uint64_t masks_memory = 2U * kNumMaskTiles * bfloat16_single_tile_size_bytes;
+-    const uint64_t scalers_memory = (2U * kNumScalerTiles) * bfloat16_single_tile_size_bytes;  // scaler and matmul
+-    const uint64_t output_memory = twice_block_size * bfloat16_single_tile_size_bytes;
++    const uint64_t scalers_memory = kNumScalerTiles * bfloat16_single_tile_size_bytes;
++    const uint64_t output_memory =
++        twice_block_size * (bfloat16_single_tile_size_bytes + float32_single_tile_size_bytes);
+     const uint64_t max_value_memory =
+         (kNumMaxValueAfterReductionTiles + kMaxValueBeforeReductionTiles) * bfloat16_single_tile_size_bytes;
+     const uint64_t exp_sum_memory =
+@@ -249,8 +250,10 @@
+         float32_single_tile_size_bytes,
+         kNumExpSumAfterReductionTiles);
+ 
+-    [[maybe_unused]] auto cb_mat_mul_reduce = create_circular_buffer(
+-        program, all_cores, kMatMulCbIndex, data_format, bfloat16_single_tile_size_bytes, kNumScalerTiles);
++    // Preserve target probabilities until the writer subtracts the one-hot
++    // contribution. BF16 rounding before that subtraction changes its VJP.
++    [[maybe_unused]] auto cb_precise_output = create_circular_buffer(
++        program, all_cores, kPreciseOutputCbIndex, precise_data_format, float32_single_tile_size_bytes, num_output_tiles);
+ 
+     [[maybe_unused]] auto cb_output = create_circular_buffer(
+         program, all_cores, kOutputCbIndex, data_format, bfloat16_single_tile_size_bytes, num_output_tiles);
+@@ -321,8 +324,20 @@
+         Wt,                         // num_inner / TILE_W
+         scaler_bits};
+ 
+-    kernels.compute_group_1 = create_compute_kernel(
+-        program, core_group_1, compute_group_1_args, defines, kComputeKernelPath, /*fp32_dest_acc_en=*/true);
++    auto compute_config = tt::tt_metal::ComputeConfig{
++        .math_fidelity = tt::tt_metal::MathFidelity::HiFi4,
++        .fp32_dest_acc_en = true,
++        .unpack_to_dest_mode = std::vector<tt::tt_metal::UnpackToDestMode>(
++            64, tt::tt_metal::UnpackToDestMode::Default),
++        .math_approx_mode = false,
++        .compile_args = compute_group_1_args,
++        .defines = defines};
++    // Only the SFPU consumers of the FP32 denominator/inverse bypass TF32.
++    compute_config.unpack_to_dest_mode[kExpSumBeforeReductionCbIndex] =
++        tt::tt_metal::UnpackToDestMode::UnpackToDestFp32;
++    compute_config.unpack_to_dest_mode[KExpSumAfterReductionCbIndex] =
++        tt::tt_metal::UnpackToDestMode::UnpackToDestFp32;
++    kernels.compute_group_1 = tt::tt_metal::CreateKernel(program, kComputeKernelPath, core_group_1, compute_config);
+ 
+     // Group 2 (if present) compile-time arguments
+     std::vector<uint32_t> compute_group_2_args = {
+@@ -331,8 +346,8 @@
+         Wt,                         // num_inner / TILE_W
+         scaler_bits};
+ 
+-    kernels.compute_group_2 = create_compute_kernel(
+-        program, core_group_2, compute_group_2_args, defines, kComputeKernelPath, /*fp32_dest_acc_en=*/true);
++    compute_config.compile_args = compute_group_2_args;
++    kernels.compute_group_2 = tt::tt_metal::CreateKernel(program, kComputeKernelPath, core_group_2, compute_config);
+ 
+     // -------------------------------------------------------------------------
+     // 5) Assign runtime args for each core

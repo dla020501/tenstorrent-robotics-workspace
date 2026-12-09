@@ -1,0 +1,71 @@
+diff --git a/scripts/maniskill_model.py b/scripts/maniskill_model.py
+index c8baddb..99b0b4d 100644
+--- a/scripts/maniskill_model.py
++++ b/scripts/maniskill_model.py
+@@ -1,4 +1,5 @@
+ import os
++import hashlib
+ 
+ import numpy as np
+ import torch
+@@ -47,7 +48,11 @@ class RoboticDiffusionTransformerModel(object):
+         self.image_size = image_size
+         self.device = device
+         self.control_frequency = control_frequency
+-        self.text_tokenizer, self.text_model = self.get_text_encoder(pretrained_text_encoder_name_or_path)
++        if pretrained_text_encoder_name_or_path is None:
++            # Official precomputed task embeddings bypass the unused T5 encoder.
++            self.text_tokenizer = self.text_model = None
++        else:
++            self.text_tokenizer, self.text_model = self.get_text_encoder(pretrained_text_encoder_name_or_path)
+         self.image_processor, self.vision_model = self.get_vision_encoder(pretrained_vision_encoder_name_or_path)
+         self.policy = self.get_policy()
+ 
+@@ -108,12 +113,15 @@ class RoboticDiffusionTransformerModel(object):
+         device = self.device
+         weight_dtype = self.dtype
+         self.policy.eval()
+-        self.text_model.eval()
++        if self.text_model is not None:
++            self.text_model.eval()
+         self.vision_model.eval()
+ 
+         self.policy = self.policy.to(device, dtype=weight_dtype)
+-        self.text_model = self.text_model.to(device, dtype=weight_dtype)
++        if self.text_model is not None:
++            self.text_model = self.text_model.to(device, dtype=weight_dtype)
+         self.vision_model = self.vision_model.to(device, dtype=weight_dtype)
++        self.image_embed_cache = {}
+ 
+     def load_pretrained_weights(self, pretrained=None):
+         if pretrained is None:
+@@ -121,7 +129,7 @@ class RoboticDiffusionTransformerModel(object):
+         print(f'Loading weights from {pretrained}')
+         filename = os.path.basename(pretrained)
+         if filename.endswith('.pt'):
+-            checkpoint =  torch.load(pretrained)
++            checkpoint = torch.load(pretrained, map_location='cpu', weights_only=True, mmap=True)
+             self.policy.load_state_dict(checkpoint["module"])
+         elif filename.endswith('.safetensors'):
+             from safetensors.torch import load_model
+@@ -250,7 +258,19 @@ class RoboticDiffusionTransformerModel(object):
+ 
+         image_tensor = torch.stack(image_tensor_list, dim=0).to(device, dtype=dtype)
+ 
+-        image_embeds = self.vision_model(image_tensor).detach()
++        if device == 'cpu':
++            # Four camera/history slots are the same blank image. Reuse only
++            # byte-identical CPU inputs; retain the current input set alone.
++            keys = [hashlib.sha256(image.float().numpy().tobytes()).hexdigest() for image in image_tensor]
++            missing = [key for key in dict.fromkeys(keys) if key not in self.image_embed_cache]
++            if missing:
++                unique_images = torch.stack([image_tensor[keys.index(key)] for key in missing])
++                features = self.vision_model(unique_images).detach()
++                self.image_embed_cache.update(zip(missing, features))
++            self.image_embed_cache = {key:self.image_embed_cache[key] for key in keys}
++            image_embeds = torch.stack([self.image_embed_cache[key] for key in keys])
++        else:
++            image_embeds = self.vision_model(image_tensor).detach()
+         image_embeds = image_embeds.reshape(-1, self.vision_model.hidden_size).unsqueeze(0)
+ 
+         # history of actions

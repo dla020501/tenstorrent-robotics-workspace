@@ -1,0 +1,56 @@
+--- a/tt-train/sources/ttml/optimizers/adamw_full_precision.cpp
++++ b/tt-train/sources/ttml/optimizers/adamw_full_precision.cpp
+@@ -23,9 +23,9 @@
+     OptimizerBase(std::move(parameters)), m_config(config) {
+     for (const auto& [name, tensor_ptr] : m_parameters) {
+         if (tensor_ptr->get_requires_grad()) {
+-            // Create fp32 master weights from the initial bf16 weights
+-            auto bf16_weights = tensor_ptr->get_value(autograd::PreferredPrecision::HALF);
+-            auto fp32_master = ttnn::typecast(bf16_weights, tt::tt_metal::DataType::FLOAT32);
++            // Preserve native FP32 adapters as well as BF16 model weights.
++            auto weights = tensor_ptr->get_value(autograd::PreferredPrecision::NATIVE);
++            auto fp32_master = ttnn::typecast(weights, tt::tt_metal::DataType::FLOAT32);
+             m_master_weights.emplace(name, autograd::create_tensor(fp32_master, /* requires_grad */ false));
+ 
+             // Create fp32 momentum buffers
+@@ -49,7 +49,7 @@
+ void AdamWFullPrecision::zero_grad() {
+     for (auto& [name, tensor_ptr] : m_parameters) {
+         if (tensor_ptr->get_requires_grad() && tensor_ptr->is_grad_initialized()) {
+-            tensor_ptr->set_grad(core::zeros_like(tensor_ptr->get_value()));
++            tensor_ptr->set_grad(core::zeros_like(tensor_ptr->get_value(autograd::PreferredPrecision::NATIVE)));
+         }
+     }
+ }
+@@ -95,15 +95,17 @@
+             m_config.epsilon,
+             m_config.weight_decay);
+ 
+-        // Convert updated fp32 master weights back to bf16 visible weights
+-        auto updated_bf16_weights = ttnn::typecast(master_weights, tt::tt_metal::DataType::BFLOAT16);
+-        theta_ptr->set_value(updated_bf16_weights);
++        // Retain the parameter's original visible dtype after every update.
++        const auto dtype = theta_ptr->get_value(autograd::PreferredPrecision::NATIVE).dtype();
++        theta_ptr->set_value(ttnn::typecast(master_weights, dtype));
+     }
+ }
+ 
+ serialization::StateDict AdamWFullPrecision::get_state_dict() const {
+     serialization::StateDict dict;
+     dict["steps"] = m_steps;
++    dict["beta1_pow"] = m_beta1_pow;
++    dict["beta2_pow"] = m_beta2_pow;
+     dict["lr"] = m_config.lr;
+     dict["beta1"] = m_config.beta1;
+     dict["beta2"] = m_config.beta2;
+@@ -128,6 +130,10 @@
+     m_config.epsilon = serialization::get_value_type<float>(dict, "epsilon");
+     m_config.weight_decay = serialization::get_value_type<float>(dict, "weight_decay");
+     set_steps(serialization::get_value_type<size_t>(dict, "steps"));
++    if (dict.contains("beta1_pow")) {
++        m_beta1_pow = serialization::get_value_type<float>(dict, "beta1_pow");
++        m_beta2_pow = serialization::get_value_type<float>(dict, "beta2_pow");
++    }
+     m_master_weights = std::get<serialization::NamedParameters>(dict.at("master_weights"));
+     m_exp_avg = std::get<serialization::NamedParameters>(dict.at("exp_avg"));
+     m_exp_avg_sq = std::get<serialization::NamedParameters>(dict.at("exp_avg_sq"));

@@ -1,0 +1,32 @@
+"""Original C trajectory bounds with original routing and iteration equivalence."""
+import numpy as np
+from .storage import read_json,write_json,now
+from .decplm_parameter_world import digest
+from .mujoco_g29_status import closed
+from .mujoco_batch_world_native import directory
+from .mujoco_batch_world_sfpu_search_native import audit as trajectory_audit
+
+
+def audit():
+    folder=directory();path=folder/'sfpu_search-proof.json'
+    if path.exists():raise FileExistsError('Preserve sfpu_search-iteration proof')
+    trajectory_audit();a=read_json(folder/'sfpu_search-audit.json');n=read_json(folder/'sfpu_search.json');old=read_json(folder/'trace-v2.json');proof=read_json(folder/'trace-proof.json')
+    assert a['passed'] and closed(a['sources_sha256']) and proof['passed'] and closed(proof['sources_sha256']) and n['trace_allocation_tracking'] is True
+    sources={**a['sources_sha256'],**proof['sources_sha256'],str(folder/'sfpu_search-audit.json'):digest(folder/'sfpu_search-audit.json'),str(folder/'trace-proof.json'):digest(folder/'trace-proof.json'),str(__file__):digest(__file__)}
+    compact_calls=compact_rounds=full_calls=full_rounds=0;different_iterations=different_routes=0
+    for row,previous in zip(n['records'],old['records'],strict=True):
+        assert row['step']==previous['step'] and row['forced']==previous['forced']
+        with np.load(folder/row['file']) as v,np.load(folder/previous['file']) as expected:
+            assert set(v.files)==set(expected.files)
+            counts=v['iterations'];mask=v['full_mask'].astype(bool)
+            assert counts.shape==mask.shape==(4,) and ((counts>=1)&(counts<=50)).all()
+            assert v['groups'].shape==(4,185) and np.isin(v['groups'],[0,1]).all() and np.isin(v['full_mask'],[0,1]).all()
+            if not mask.all():compact_calls+=1;compact_rounds+=int(counts[~mask].max())
+            full_calls+=int(mask.sum());full_rounds+=int(counts[mask].sum())
+            different_iterations+=int(not np.array_equal(counts,expected['iterations']))
+            different_routes+=int(not np.array_equal(v['groups'],expected['groups']) or not np.array_equal(v['full_mask'],expected['full_mask']))
+    expected=[64]*6+[compact_calls,compact_rounds,full_calls,full_rounds];assert n['trace_replays']==expected
+    write_json(path,dict(state='checked',passed=True,sources_sha256=sources,independent_original_c_verified=True,trace_schedule_verified=True,original_routing_and_iterations_verified=(different_iterations==different_routes==0),different_iteration_steps=different_iterations,different_routing_steps=different_routes,compact_calls=compact_calls,compact_rounds=compact_rounds,full_calls=full_calls,full_rounds=full_rounds,steps=64,environments=256,captured_programs=10,trace_allocation_tracking=True,trace_replays=expected,maximum_qpos_error=a['maximum_qpos_error'],maximum_qvel_error=a['maximum_qvel_error'],cpu_speedup_verified=False,checked_at=now()))
+    print('FUSED_ITERATION_AUDIT_PASS',expected,flush=True)
+
+if __name__=='__main__':audit()

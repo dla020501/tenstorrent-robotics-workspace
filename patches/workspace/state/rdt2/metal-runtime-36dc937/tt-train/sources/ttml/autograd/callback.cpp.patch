@@ -1,0 +1,11 @@
+--- a/tt-train/sources/ttml/autograd/callback.cpp
++++ b/tt-train/sources/ttml/autograd/callback.cpp
+@@ -13,7 +13,7 @@
+ namespace ttml::autograd {
+ 
+ TensorPtr autograd_callback(const TensorPtr& input, std::function<void()> callback) {
+-    auto out = create_tensor(input->get_value(), /* requires_grad */ false);
++    auto out = create_tensor(input->get_value(PreferredPrecision::NATIVE), /* requires_grad */ false);
+ 
+     GradFunction grad = [input, out, callback = std::move(callback)]() {
+         callback();

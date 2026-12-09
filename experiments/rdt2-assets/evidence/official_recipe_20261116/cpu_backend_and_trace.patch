@@ -1,0 +1,121 @@
+diff --git a/rdt/sample.py b/rdt/sample.py
+index 0151042..7c56d7e 100644
+--- a/rdt/sample.py
++++ b/rdt/sample.py
+@@ -4,6 +4,7 @@ import torch
+ import torch.nn.functional as F
+ 
+ from data.umi.pose_util import geodesic_loss, rot6d_to_mat_torch
++from experiments.official_recipe_trace import frozen_recipe_cache
+ 
+ 
+ def compute_action_errors(
+@@ -70,19 +71,8 @@ def log_sample_res(
+             image_embeds = None
+ 
+         vlang_attn_mask = batch["vision_language_model_inputs"]["attention_mask"].to(dtype=torch.bool)
+-        outputs = vision_language_model(
+-            **batch["vision_language_model_inputs"],
+-            use_cache=True,
+-        )
+-        
+-        if isinstance(selected_layers, list):
+-            vlang_kv_cache = [
+-                outputs.past_key_values[i]
+-                for i in selected_layers
+-            ]
+-        else:
+-            vlang_kv_cache = [
+-                outputs.past_key_values[selected_layers]]
++        assert isinstance(selected_layers, list)
++        vlang_kv_cache = frozen_recipe_cache(vision_language_model, batch["vision_language_model_inputs"], selected_layers)
+ 
+         pred_nsamples = rdt.predict_action(
+             lang_kv_cache=vlang_kv_cache,
+@@ -105,4 +95,4 @@ def log_sample_res(
+     rdt.train()
+     torch.cuda.empty_cache()
+ 
+-    return dict(loss_for_log)
+\ No newline at end of file
++    return dict(loss_for_log)
+diff --git a/rdt/train.py b/rdt/train.py
+index 1356bc5..5a36a51 100644
+--- a/rdt/train.py
++++ b/rdt/train.py
+@@ -25,6 +25,7 @@ from models.rdt_runner import RDTRunner
+ from rdt.dataset import get_instructions_and_blended_train_dataset, collate_fn
+ # from rdt.models.rdt_distill_runner import RDTDistillRunner
+ from rdt.sample import log_sample_res
++from experiments.official_recipe_trace import initialize_recipe_trace, publish_recipe_batch, record_recipe_update, frozen_recipe_cache
+ 
+ 
+ if is_wandb_available():
+@@ -124,15 +125,15 @@ def train(args, logger):
+         weight_dtype = torch.bfloat16
+ 
+     processor = AutoProcessor.from_pretrained(
+-        "Qwen/Qwen2.5-VL-7B-Instruct",
++        "/data/s2/minseok/rdt2-assets/qwen_processor",
+         padding_side="left",
+         use_fast=True,
+     )  
+     vision_language_model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+         args.pretrained_vision_language_model_name_or_path,
+         torch_dtype=weight_dtype,
+-        attn_implementation="flash_attention_2",
+-        device_map=accelerator.device,
++        attn_implementation="sdpa",
++        device_map="cpu",
+     )
+     vision_language_model.eval()
+     # tokenizer = processor.tokenizer
+@@ -385,6 +386,7 @@ def train(args, logger):
+     rdt, optimizer, train_dataloader, sample_dataloader, lr_scheduler = accelerator.prepare(
+         rdt, optimizer, train_dataloader, sample_dataloader, lr_scheduler
+     )
++    recipe_trace = initialize_recipe_trace(accelerator, rdt, config)
+ 
+     # text_encoder is alredy moved to the correct device and dtype -> skip!
+     if vision_encoder is not None:
+@@ -495,21 +497,11 @@ def train(args, logger):
+ 
+                     if vision_language_model is not None:
+                         lang_attn_mask = batch["vision_language_model_inputs"]["attention_mask"].to(dtype=torch.bool)
+-                        outputs = vision_language_model(
+-                            **batch["vision_language_model_inputs"],
+-                            use_cache=True,
+-                        )
+-                        
+                         selected_layers = config["model"]["selected_layers"]
+-                        if isinstance(selected_layers, list):
+-                            vlang_kv_cache = [
+-                                outputs.past_key_values[i]
+-                                for i in selected_layers
+-                            ]
+-                        else:
+-                            vlang_kv_cache = [
+-                                outputs.past_key_values[selected_layers]]
++                        assert isinstance(selected_layers, list)
++                        vlang_kv_cache = frozen_recipe_cache(vision_language_model, batch["vision_language_model_inputs"], selected_layers)
+ 
++                publish_recipe_batch(recipe_trace, global_step, batch, nsamples, vlang_kv_cache, rdt)
+                 loss = rdt(
+                     lang_kv_cache=vlang_kv_cache,
+                     lang_attn_mask=lang_attn_mask,
+@@ -518,6 +510,7 @@ def train(args, logger):
+                     action_gt=nsamples,
+                 )
+ 
++                assert torch.equal(torch.get_rng_state(), recipe_trace['expected_rng_after_flow'])
+                 accelerator.backward(loss)
+                 if accelerator.sync_gradients:
+                     params_to_clip = rdt.parameters()
+@@ -530,6 +523,7 @@ def train(args, logger):
+             if accelerator.sync_gradients:
+                 progress_bar.update(1)
+                 global_step += 1
++                record_recipe_update(recipe_trace, global_step, loss, rdt)
+ 
+                 if global_step % args.checkpointing_period == 0:
+                     save_path = os.path.join(args.output_dir, f"checkpoint-{global_step}")

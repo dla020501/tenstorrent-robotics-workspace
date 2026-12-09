@@ -1,0 +1,11 @@
+--- a/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_program_factory.cpp
++++ b/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_program_factory.cpp
+@@ -237,7 +237,7 @@
+ 
+     // Determine data formats based on param dtype
+     tt::DataFormat param_data_format = datatype_to_dataformat_converter(param.dtype());
+-    tt::DataFormat grad_data_format = tt::DataFormat::Float16_b;  // Gradient is always bf16
++    tt::DataFormat grad_data_format = datatype_to_dataformat_converter(grad.dtype());
+     tt::DataFormat intermediate_data_format = tt::DataFormat::Float32;
+ 
+     uint32_t param_single_tile_size_bytes = tt::tile_size(param_data_format);

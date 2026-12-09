@@ -1,0 +1,33 @@
+--- a/tt_vla_jepa/tt/mk_vision/program.py
++++ b/tt_vla_jepa/tt/mk_vision/program.py
+@@ -97,7 +97,7 @@
+         t0 = time.perf_counter()
+         self.device = device
+         g = device.compute_with_storage_grid_size()
+-        self.grid = (int(g.x), int(g.y))
++        self.grid = (min(int(g.x), 12), int(g.y))
+         self.geo = G.build(*self.grid)
+         self.geo1 = G.build(*self.grid, cams=1)
+         po = preset_options(preset)
+--- a/tt_vla_jepa/tt/mk_prefix/program.py
++++ b/tt_vla_jepa/tt/mk_prefix/program.py
+@@ -107,7 +107,7 @@
+         t0 = time.perf_counter()
+         self.device = device
+         g = device.compute_with_storage_grid_size()
+-        self.grid = (int(g.x), int(g.y))
++        self.grid = (min(int(g.x), 12), int(g.y))
+         self.buckets = tuple(sorted(buckets))
+         oo = opt_options(opt)
+         self.opt = oo["opt"]
+--- a/tt_vla_jepa/tt/mk_expert/program.py
++++ b/tt_vla_jepa/tt/mk_expert/program.py
+@@ -95,7 +95,7 @@
+             raise ValueError(f"{len(self.folds.steps)} folded steps / {self.n_steps} run: the EXPERT megakernel runs "
+                              f"1..{G.NSTEP_MAX} steps (one step arena each)")
+         g = device.compute_with_storage_grid_size()
+-        self.grid = (int(g.x), int(g.y))
++        self.grid = (min(int(g.x), 12), int(g.y))
+         oo = opt_options(opt)
+         self.geo = G.build(self.grid[0], self.grid[1], has_state, hs2=oo["hs2"])
+         self.plan = G.plan_streams(self.geo)

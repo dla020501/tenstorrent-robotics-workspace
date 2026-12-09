@@ -1,0 +1,49 @@
+"""Native SFPU arithmetic feasibility with cancellation and exponent variation."""
+import os,fcntl,sys,time
+from pathlib import Path
+import numpy as np
+from .storage import ROOT,DATA,write_json,now,device_lock_path
+from .decplm_parameter_world import digest
+
+def main():
+ os.environ['TT_METAL_TRACE_ALLOC_TRACKING']='1';folder=DATA/'decplm/mujoco-adaptive/dd-sfpu-probe-v2';folder.mkdir(exist_ok=True);path=folder/'native.json'
+ if path.exists():raise FileExistsError(path)
+ sources={}
+ for name in ('mujoco_dd_probe_native_v2.py','mujoco_dd_probe_runtime_v2.py','kernels/mujoco_dd_probe_reader.cpp','kernels/mujoco_dd_probe_writer.cpp','kernels/mujoco_dd_probe_compute_v2.cpp'):
+  p=ROOT/'tt_isaac'/name;sources[str(p)]=digest(p)
+ rng=np.random.default_rng(20261020);x=rng.uniform(-1,1,16384)*np.exp2(rng.integers(-40,41,16384));y=rng.uniform(-1,1,16384)*np.exp2(rng.integers(-40,41,16384));y[:2048]=-x[:2048]+np.spacing(x[:2048])*32
+ x[2048:2052]=[2**24,1.,-1.,0.];y[2048:2052]=[1.,-1.+2**-30,1.+2**-25,0.]
+ def split(v):
+  hi=v.astype('float32');lo=(v-hi.astype('float64')).astype('float32');return hi.reshape(-1,32),lo.reshape(-1,32)
+ arrays=[*split(x),*split(y)];a=arrays[0].astype('float64')+arrays[1];b=arrays[2].astype('float64')+arrays[3]
+ np.savez_compressed(folder/'inputs.npz',xh=arrays[0],xl=arrays[1],yh=arrays[2],yl=arrays[3]);sources[str(folder/'inputs.npz')]=digest(folder/'inputs.npz')
+ report=dict(passed=False,state='running',sources_sha256=sources,records=[],scope='Finite SFPU primitive feasibility only, not simulator accuracy or speedup.',physics_cpu_fallback=False,trace_allocation_tracking=True);device=None;traces=[]
+ with device_lock_path().open('a+') as lock:
+  fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+  try:
+   import torch,ttnn as tt
+   from ttnn.tools.trace_allocation_tracker import TRACE_ALLOC_TRACKING
+   from .generated_runtime import device_only
+   from .mujoco_dd_probe_runtime_v2 import Probe
+   assert TRACE_ALLOC_TRACKING;torch.set_num_threads(1);sys.path.insert(0,str(DATA/'decplm/pipeline/kinematics/graph_0'));import utils
+   device=tt.open_mesh_device(mesh_shape=tt.MeshShape(1,1),l1_small_size=32768,trace_region_size=128*1024*1024);utils.DeviceGetter._instance=device;utils.DeviceGetter._mesh_shape=(1,1);utils.DeviceGetter._fabric_config=tt.FabricConfig.DISABLED
+   inputs=[tt.from_torch(torch.from_numpy(v.copy()),dtype=tt.float32,layout=tt.TILE_LAYOUT,device=device) for v in arrays];probe=Probe(device,inputs)
+   for operation,name in enumerate(('identity','sum','product')):
+    with device_only(utils):
+     probe(operation);tt.synchronize_device(device);trace=tt.begin_trace_capture(device,cq_id=0);probe(operation);tt.end_trace_capture(device,trace,cq_id=0);traces.append(trace)
+     start=time.perf_counter();tt.execute_trace(device,trace,cq_id=0,blocking=True);elapsed=time.perf_counter()-start
+    hi,lo=[tt.to_torch(v).numpy().copy() for v in probe.outputs];actual=hi.astype('float64')+lo
+    expected=[a,a+b,a*b][operation];scale=[np.maximum(abs(a),1e-30),np.maximum(abs(a)+abs(b),1e-30),np.maximum(abs(a*b),1e-30)][operation]
+    error=float(np.max(abs(actual-expected)/scale));p=folder/f'{name}.npz';np.savez_compressed(p,hi=hi,lo=lo,expected=expected);sources[str(p)]=digest(p)
+    report['records'].append(dict(operation=name,normalized_error=error,diagnostic_seconds=elapsed));write_json(path,report)
+    if operation==0:assert hi.tobytes()==arrays[0].tobytes() and lo.tobytes()==arrays[1].tobytes(),'Identity lost FP32 mantissa/layout'
+    assert np.isfinite(actual).all() and error<5e-13,(name,error)
+   report.update(passed=True,state='checked',pairs=16384)
+  except BaseException as error:report.update(state='failed',error=f'{type(error).__name__}: {error}');raise
+  finally:
+   if device is not None:
+    for trace in traces:tt.release_trace(device,trace)
+    tt.close_mesh_device(device)
+   write_json(path,{**report,'checked_at':now()})
+ print('DD_SFPU_PROBE_PASS',report['records'],flush=True)
+if __name__=='__main__':main()

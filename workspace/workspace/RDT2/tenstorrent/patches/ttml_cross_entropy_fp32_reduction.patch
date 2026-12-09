@@ -1,0 +1,246 @@
+diff --git a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/cross_entropy_bw_program_factory.cpp b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/cross_entropy_bw_program_factory.cpp
+index 784a9d57..e1193cdf 100644
+--- a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/cross_entropy_bw_program_factory.cpp
++++ b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/cross_entropy_bw_program_factory.cpp
+@@ -40,7 +40,7 @@ constexpr auto kMaxValueBeforeReductionCbIndex = tt::CBIndex::c_5;
+ constexpr auto kMaxValueAfterReductionCbIndex = tt::CBIndex::c_6;
+ constexpr auto kExpSumBeforeReductionCbIndex = tt::CBIndex::c_7;
+ constexpr auto KExpSumAfterReductionCbIndex = tt::CBIndex::c_8;
+-constexpr auto kMatMulCbIndex = tt::CBIndex::c_9;
++constexpr auto kPreciseOutputCbIndex = tt::CBIndex::c_9;
+ constexpr auto kOutputCbIndex = tt::CBIndex::c_10;
+ 
+ constexpr uint32_t kNumTargetIndexesTiles = 2U;
+@@ -179,8 +179,9 @@ CrossEntropyBackwardProgramFactory::cached_program_t CrossEntropyBackwardProgram
+         device->l1_size_per_core() - device->allocator()->get_base_allocator_addr(tt::tt_metal::HalMemType::L1);
+ 
+     const uint64_t masks_memory = 2U * kNumMaskTiles * bfloat16_single_tile_size_bytes;
+-    const uint64_t scalers_memory = (2U * kNumScalerTiles) * bfloat16_single_tile_size_bytes;  // scaler and matmul
+-    const uint64_t output_memory = twice_block_size * bfloat16_single_tile_size_bytes;
++    const uint64_t scalers_memory = kNumScalerTiles * bfloat16_single_tile_size_bytes;
++    const uint64_t output_memory =
++        twice_block_size * (bfloat16_single_tile_size_bytes + float32_single_tile_size_bytes);
+     const uint64_t max_value_memory =
+         (kNumMaxValueAfterReductionTiles + kMaxValueBeforeReductionTiles) * bfloat16_single_tile_size_bytes;
+     const uint64_t exp_sum_memory =
+@@ -249,8 +250,10 @@ CrossEntropyBackwardProgramFactory::cached_program_t CrossEntropyBackwardProgram
+         float32_single_tile_size_bytes,
+         kNumExpSumAfterReductionTiles);
+ 
+-    [[maybe_unused]] auto cb_mat_mul_reduce = create_circular_buffer(
+-        program, all_cores, kMatMulCbIndex, data_format, bfloat16_single_tile_size_bytes, kNumScalerTiles);
++    // Preserve target probabilities until the writer subtracts the one-hot
++    // contribution. BF16 rounding before that subtraction changes its VJP.
++    [[maybe_unused]] auto cb_precise_output = create_circular_buffer(
++        program, all_cores, kPreciseOutputCbIndex, precise_data_format, float32_single_tile_size_bytes, num_output_tiles);
+ 
+     [[maybe_unused]] auto cb_output = create_circular_buffer(
+         program, all_cores, kOutputCbIndex, data_format, bfloat16_single_tile_size_bytes, num_output_tiles);
+@@ -321,8 +324,20 @@ CrossEntropyBackwardProgramFactory::cached_program_t CrossEntropyBackwardProgram
+         Wt,                         // num_inner / TILE_W
+         scaler_bits};
+ 
+-    kernels.compute_group_1 = create_compute_kernel(
+-        program, core_group_1, compute_group_1_args, defines, kComputeKernelPath, /*fp32_dest_acc_en=*/true);
++    auto compute_config = tt::tt_metal::ComputeConfig{
++        .math_fidelity = tt::tt_metal::MathFidelity::HiFi4,
++        .fp32_dest_acc_en = true,
++        .unpack_to_dest_mode = std::vector<tt::tt_metal::UnpackToDestMode>(
++            64, tt::tt_metal::UnpackToDestMode::Default),
++        .math_approx_mode = false,
++        .compile_args = compute_group_1_args,
++        .defines = defines};
++    // Only the SFPU consumers of the FP32 denominator/inverse bypass TF32.
++    compute_config.unpack_to_dest_mode[kExpSumBeforeReductionCbIndex] =
++        tt::tt_metal::UnpackToDestMode::UnpackToDestFp32;
++    compute_config.unpack_to_dest_mode[KExpSumAfterReductionCbIndex] =
++        tt::tt_metal::UnpackToDestMode::UnpackToDestFp32;
++    kernels.compute_group_1 = tt::tt_metal::CreateKernel(program, kComputeKernelPath, core_group_1, compute_config);
+ 
+     // Group 2 (if present) compile-time arguments
+     std::vector<uint32_t> compute_group_2_args = {
+@@ -331,8 +346,8 @@ CrossEntropyBackwardProgramFactory::cached_program_t CrossEntropyBackwardProgram
+         Wt,                         // num_inner / TILE_W
+         scaler_bits};
+ 
+-    kernels.compute_group_2 = create_compute_kernel(
+-        program, core_group_2, compute_group_2_args, defines, kComputeKernelPath, /*fp32_dest_acc_en=*/true);
++    compute_config.compile_args = compute_group_2_args;
++    kernels.compute_group_2 = tt::tt_metal::CreateKernel(program, kComputeKernelPath, core_group_2, compute_config);
+ 
+     // -------------------------------------------------------------------------
+     // 5) Assign runtime args for each core
+diff --git a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/compute/cross_entropy_bw_kernel.cpp b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/compute/cross_entropy_bw_kernel.cpp
+index 5a9501a7..b9b0dc3d 100644
+--- a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/compute/cross_entropy_bw_kernel.cpp
++++ b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/compute/cross_entropy_bw_kernel.cpp
+@@ -44,7 +44,7 @@ constexpr auto cb_max_value_before_reduction = tt::CBIndex::c_5;
+ constexpr auto cb_max_value_after_reduction = tt::CBIndex::c_6;
+ constexpr auto cb_exp_sum_before_reduction = tt::CBIndex::c_7;
+ constexpr auto cb_exp_sum_after_reduction = tt::CBIndex::c_8;
+-constexpr auto cb_mat_mul_reduce = tt::CBIndex::c_9;
++constexpr auto cb_precise_output = tt::CBIndex::c_9;
+ constexpr auto cb_output = tt::CBIndex::c_10;
+ 
+ constexpr uint32_t onetile = 1U;
+@@ -227,8 +227,8 @@ void calculate_sum_exp_x() {
+         // exp via the shared SDPA path: on Blackhole this dispatches to the hand-scheduled
+         // TTI exp (~3x cheaper on the SFPU than the generic accurate exp_tile at bf16
+         // output precision); on Wormhole it falls back to the same accurate sfpi exp.
+-        sdpa_exp_tile_init();
+-        sdpa_exp_tile(working_register);  // calculate exp for each tile in tile register
++        exp_tile_init<false>();
++        exp_tile<false>(working_register);  // calculate exp for each tile in tile register
+ 
+         if constexpr (do_mask_w) {
+             if (col + 1 == Wt) {
+@@ -291,8 +291,8 @@ void calculate_sum_exp_x() {
+             sub_binary_tile(
+                 working_register, max_value_register, working_register);  // subtract max value from each tile
+ 
+-            sdpa_exp_tile_init();
+-            sdpa_exp_tile(working_register);  // calculate exp for each tile in tile register
++            exp_tile_init<false>();
++            exp_tile<false>(working_register);  // calculate exp for each tile in tile register
+ 
+             if constexpr (do_mask_w) {
+                 if (col + 1 == Wt) {
+@@ -332,29 +332,16 @@ void reduce_sum_exp_x() {
+     cb_wait_front(cb_exp_sum_before_reduction, onetile);
+     cb_reserve_back(cb_exp_sum_after_reduction, onetile);
+ 
+-    // use only for testing
+-    cb_wait_front(cb_mat_mul_reduce, onetile);
+-
+     tile_regs_acquire();
+     const uint32_t reduction_register = 0;
+ 
+-    // reconfig_data_format(cb_exp_sum_before_reduction, cb_reduction_scaler);
+-    // reduce_init<PoolType::SUM, ReduceDim::REDUCE_ROW>(
+-    //     cb_exp_sum_before_reduction, cb_reduction_scaler, cb_exp_sum_after_reduction);
+-    // reduce_tile<PoolType::SUM, ReduceDim::REDUCE_ROW>(
+-    //     cb_exp_sum_before_reduction,
+-    //     cb_reduction_scaler,
+-    //     /* tile_idx */ 0,
+-    //     /* tile_idx */ 0,
+-    //     /* reduction_register */ reduction_register);
+-    // reduce_uninit();
+-
+-    // We used matmul_tiles instead of reduce_tile, because reduce_tile causes a loss of precision. The same issue has
+-    // been observed in moreh’s ops.
+-    reconfig_data_format(cb_mat_mul_reduce, cb_exp_sum_before_reduction);
+-    matmul_init(cb_exp_sum_before_reduction, cb_mat_mul_reduce, 0);
+-    matmul_tiles(
+-        cb_exp_sum_before_reduction, cb_mat_mul_reduce, /* tile_idx */ 0, /* tile_idx */ 0, reduction_register);
++    // Keep the denominator in FP32. An FPU matmul reduction reads FP32
++    // operands through TF32; copy to DST and reduce with SFPU instead.
++    reconfig_data_format_srca(cb_exp_sum_before_reduction);
++    copy_init(cb_exp_sum_before_reduction);
++    copy_tile(cb_exp_sum_before_reduction, 0, reduction_register);
++    sfpu_reduce_init<PoolType::SUM, DataFormat::Float32, true>();
++    sfpu_reduce<PoolType::SUM, DataFormat::Float32, ReduceDim::REDUCE_ROW, true>(reduction_register);
+ 
+     recip_tile_init();
+     recip_tile(reduction_register);  // DST[0] = 1/sum(exp(x))
+@@ -396,6 +383,7 @@ void kernel_main() {
+             cb_wait_front(cb_input, block_size);
+ #endif
+             cb_reserve_back(cb_output, block_size);
++            cb_reserve_back(cb_precise_output, block_size);
+ 
+             tile_regs_acquire();
+             reconfig_data_format(cb_exp_sum_after_reduction, cb_exp_sum_after_reduction);
+@@ -421,8 +409,8 @@ void kernel_main() {
+                     /* tile_idx */ 0,
+                     /* register idx */ block_idx);
+ 
+-                sdpa_exp_tile_init();
+-                sdpa_exp_tile(block_idx);  // calculate exp for each tile in tile register
++                exp_tile_init<false>();
++                exp_tile<false>(block_idx);  // calculate exp for each tile in tile register
+ 
+                 mul_binary_tile_init();
+                 mul_binary_tile(block_idx, sum_exp_register, block_idx);  // multiply by scaler
+@@ -451,11 +439,16 @@ void kernel_main() {
+             tile_regs_commit();
+ 
+             tile_regs_wait();
++            pack_reconfig_data_format(cb_precise_output);
++            for (uint32_t block_idx = 0; block_idx < block_size; ++block_idx) {
++                pack_tile(block_idx, cb_precise_output);
++            }
+             pack_reconfig_data_format(cb_output);
+             for (uint32_t block_idx = 0; block_idx < block_size; ++block_idx) {
+                 pack_tile(block_idx, cb_output);
+             }
+             tile_regs_release();
++            cb_push_back(cb_precise_output, block_size);
+             cb_push_back(cb_output, block_size);
+ 
+ #ifndef EVERYTHING_FITS_IN_L1
+diff --git a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/reader_cross_entropy_bw_interleaved_start_id.cpp b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/reader_cross_entropy_bw_interleaved_start_id.cpp
+index 47fa2f5e..a3d40b45 100644
+--- a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/reader_cross_entropy_bw_interleaved_start_id.cpp
++++ b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/reader_cross_entropy_bw_interleaved_start_id.cpp
+@@ -24,7 +24,6 @@ void kernel_main() {
+     constexpr uint32_t cb_mask_idx = tt::CBIndex::c_2;
+     constexpr uint32_t cb_max_mask_idx = tt::CBIndex::c_3;
+     constexpr uint32_t cb_reduction_scaler_idx = tt::CBIndex::c_4;  // used for reduction
+-    constexpr uint32_t cb_matmul_reduce = tt::CBIndex::c_9;
+ 
+     constexpr uint32_t block_size = get_compile_time_arg_val(0);
+     constexpr uint32_t Wt = get_compile_time_arg_val(1);
+@@ -52,7 +51,6 @@ void kernel_main() {
+ 
+     generate_tile_with_bfloat16_value(
+         cb_reduction_scaler_idx, one);                  // generate tile with bfloat16 value 1.0 for reduction scaler
+-    generate_matmul_row_reduce_tile(cb_matmul_reduce);  // generate tile for matmul row reduce
+ 
+     const uint32_t tile_bytes = get_tile_size(cb_input_idx);
+     constexpr auto input_args = TensorAccessorArgs<6>();
+diff --git a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/writer_cross_entropy_bw_interleaved_start_id.cpp b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/writer_cross_entropy_bw_interleaved_start_id.cpp
+index 1ee8d6d4..fca769cd 100644
+--- a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/writer_cross_entropy_bw_interleaved_start_id.cpp
++++ b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/writer_cross_entropy_bw_interleaved_start_id.cpp
+@@ -18,6 +18,7 @@ void kernel_main() {
+ 
+     constexpr uint32_t cb_target_idx = tt::CBIndex::c_1;
+     constexpr uint32_t cb_output_idx = tt::CBIndex::c_10;
++    constexpr uint32_t cb_precise_output_idx = tt::CBIndex::c_9;
+ 
+     constexpr uint32_t block_size = get_compile_time_arg_val(0);
+     constexpr uint32_t Wt = get_compile_time_arg_val(1);  // number of tiles in inner dimension
+@@ -55,9 +56,11 @@ void kernel_main() {
+ 
+         for (uint32_t c = 0, idx = r * Wt; c < Wt; c += block_size) {
+             cb_wait_front(cb_output_idx, block_size);
++            cb_wait_front(cb_precise_output_idx, block_size);
+             uint32_t l1_read_addr = get_read_ptr(cb_output_idx);
+ 
+             auto write_output_l1_ptr = reinterpret_cast<uint16_t *>(l1_read_addr);
++            auto precise_output_l1_ptr = reinterpret_cast<uint32_t *>(get_read_ptr(cb_precise_output_idx));
+ 
+             while (target_indices_idx < TILE_HEIGHT) {
+                 uint32_t h = indices[target_indices_idx];
+@@ -76,13 +79,19 @@ void kernel_main() {
+                 uint32_t index_inside_tile =
+                     (TILE_WIDTH * TILE_HEIGHT * local_tile_idx) + get_tilized_idx(h, target_value);
+ 
+-                float value = bfloat16_to_float(write_output_l1_ptr[index_inside_tile]);
++                float value = uint32_to_float(precise_output_l1_ptr[index_inside_tile]);
+                 value -= scaler;
+-                write_output_l1_ptr[index_inside_tile] = float_to_bfloat16(value);
++                // One round-to-nearest-even conversion, after FP32 target
++                // correction. float_to_bfloat16() truncates instead.
++                uint32_t bits;
++                std::memcpy(&bits, &value, sizeof(bits));
++                bits += 0x7FFFU + ((bits >> 16U) & 1U);
++                write_output_l1_ptr[index_inside_tile] = static_cast<uint16_t>(bits >> 16U);
+                 ++target_indices_idx;
+             }
+ 
+             write_tiles_by_row(cb_output_idx, output_addr_generator, idx, block_size, tile_bytes, block_size);
++            cb_pop_front(cb_precise_output_idx, block_size);
+             idx += block_size;
+         }
+ 

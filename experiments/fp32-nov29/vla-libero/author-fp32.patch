@@ -1,0 +1,94 @@
+--- a/openvla-oft/prismatic/extern/hf/modeling_prismatic.py
++++ b/openvla-oft/prismatic/extern/hf/modeling_prismatic.py
+@@ -775,10 +775,10 @@
+ 
+         if ACTION_PROPRIO_NORMALIZATION_TYPE == NormalizationType.BOUNDS:
+             mask = action_norm_stats.get("mask", np.ones_like(action_norm_stats["min"], dtype=bool))
+-            action_high, action_low = np.array(action_norm_stats["max"]), np.array(action_norm_stats["min"])
++            action_high, action_low = np.array(action_norm_stats["max"],dtype=np.float32), np.array(action_norm_stats["min"],dtype=np.float32)
+         elif ACTION_PROPRIO_NORMALIZATION_TYPE == NormalizationType.BOUNDS_Q99:
+             mask = action_norm_stats.get("mask", np.ones_like(action_norm_stats["q01"], dtype=bool))
+-            action_high, action_low = np.array(action_norm_stats["q99"]), np.array(action_norm_stats["q01"])
++            action_high, action_low = np.array(action_norm_stats["q99"],dtype=np.float32), np.array(action_norm_stats["q01"],dtype=np.float32)
+         else:
+             raise ValueError("Unsupported action/proprio normalization type detected!")
+ 
+--- a/VLA-Adapter/prismatic/extern/hf/modeling_prismatic.py
++++ b/VLA-Adapter/prismatic/extern/hf/modeling_prismatic.py
+@@ -789,10 +789,10 @@
+ 
+         if ACTION_PROPRIO_NORMALIZATION_TYPE == NormalizationType.BOUNDS:
+             mask = action_norm_stats.get("mask", np.ones_like(action_norm_stats["min"], dtype=bool))
+-            action_high, action_low = np.array(action_norm_stats["max"]), np.array(action_norm_stats["min"])
++            action_high, action_low = np.array(action_norm_stats["max"],dtype=np.float32), np.array(action_norm_stats["min"],dtype=np.float32)
+         elif ACTION_PROPRIO_NORMALIZATION_TYPE == NormalizationType.BOUNDS_Q99:
+             mask = action_norm_stats.get("mask", np.ones_like(action_norm_stats["q01"], dtype=bool))
+-            action_high, action_low = np.array(action_norm_stats["q99"]), np.array(action_norm_stats["q01"])
++            action_high, action_low = np.array(action_norm_stats["q99"],dtype=np.float32), np.array(action_norm_stats["q01"],dtype=np.float32)
+         else:
+             raise ValueError("Unsupported action/proprio normalization type detected!")
+ 
+@@ -852,7 +852,7 @@
+             # Get hidden states for text portion of prompt+response (after the vision patches)
+             text_hidden_states = item
+             # Get hidden states for action portion of response
+-            actions_hidden_states = text_hidden_states[:, NUM_PATCHES+ NUM_PROMPT_TOKENS : NUM_PATCHES + NUM_PROMPT_TOKENS + NUM_TOKENS, :,].reshape(1, 1, NUM_TOKENS, -1).to(torch.bfloat16)
++            actions_hidden_states = text_hidden_states[:, NUM_PATCHES+ NUM_PROMPT_TOKENS : NUM_PATCHES + NUM_PROMPT_TOKENS + NUM_TOKENS, :,].reshape(1, 1, NUM_TOKENS, -1).to(torch.float32)
+             
+             batch_size = item.shape[0]
+             task_latten_states = item[:, :NUM_PATCHES].reshape(batch_size, 1, NUM_PATCHES , -1)
+--- a/VLA-Adapter/prismatic/models/action_heads.py
++++ b/VLA-Adapter/prismatic/models/action_heads.py
+@@ -50,7 +50,7 @@
+         batch_size = actions_hidden_states.shape[0]
+         device = actions_hidden_states.device
+ 
+-        proprio = proprio.reshape(batch_size, -1).to(torch.bfloat16)  # (bsz, proprio_dim)
++        proprio = proprio.reshape(batch_size, -1).to(torch.float32)  # (bsz, proprio_dim)
+         proprio_features = proprio_projector(proprio)  # (bsz, llm_dim)
+         proprio_features = proprio_features.unsqueeze(dim=1)  # (bsz, 1, llm_dim)
+ 
+--- a/MergeVLA/prismatic/extern/hf/modeling_prismatic.py
++++ b/MergeVLA/prismatic/extern/hf/modeling_prismatic.py
+@@ -789,10 +789,10 @@
+ 
+         if ACTION_PROPRIO_NORMALIZATION_TYPE == NormalizationType.BOUNDS:
+             mask = action_norm_stats.get("mask", np.ones_like(action_norm_stats["min"], dtype=bool))
+-            action_high, action_low = np.array(action_norm_stats["max"]), np.array(action_norm_stats["min"])
++            action_high, action_low = np.array(action_norm_stats["max"],dtype=np.float32), np.array(action_norm_stats["min"],dtype=np.float32)
+         elif ACTION_PROPRIO_NORMALIZATION_TYPE == NormalizationType.BOUNDS_Q99:
+             mask = action_norm_stats.get("mask", np.ones_like(action_norm_stats["q01"], dtype=bool))
+-            action_high, action_low = np.array(action_norm_stats["q99"]), np.array(action_norm_stats["q01"])
++            action_high, action_low = np.array(action_norm_stats["q99"],dtype=np.float32), np.array(action_norm_stats["q01"],dtype=np.float32)
+         else:
+             raise ValueError("Unsupported action/proprio normalization type detected!")
+ 
+@@ -852,7 +852,7 @@
+             # Get hidden states for text portion of prompt+response (after the vision patches)
+             text_hidden_states = item
+             # Get hidden states for action portion of response
+-            actions_hidden_states = text_hidden_states[:, NUM_PATCHES+ NUM_PROMPT_TOKENS : NUM_PATCHES + NUM_PROMPT_TOKENS + NUM_TOKENS, :,].reshape(1, 1, NUM_TOKENS, -1).to(torch.bfloat16)
++            actions_hidden_states = text_hidden_states[:, NUM_PATCHES+ NUM_PROMPT_TOKENS : NUM_PATCHES + NUM_PROMPT_TOKENS + NUM_TOKENS, :,].reshape(1, 1, NUM_TOKENS, -1).to(torch.float32)
+             
+             batch_size = item.shape[0]
+             task_latten_states = item[:, :NUM_PATCHES].reshape(batch_size, 1, NUM_PATCHES , -1)
+--- a/MergeVLA/prismatic/models/action_heads.py
++++ b/MergeVLA/prismatic/models/action_heads.py
+@@ -47,7 +47,7 @@
+         batch_size = actions_hidden_states.shape[0]
+         device = actions_hidden_states.device
+ 
+-        proprio = proprio.reshape(batch_size, -1).to(torch.bfloat16)  # (bsz, proprio_dim)
++        proprio = proprio.reshape(batch_size, -1).to(torch.float32)  # (bsz, proprio_dim)
+         proprio_features = proprio_projector(proprio)  # (bsz, llm_dim)
+         proprio_features = proprio_features.unsqueeze(dim=1)  # (bsz, 1, llm_dim)
+ 
+@@ -433,7 +433,7 @@
+         batch_size = actions_hidden_states.shape[0]
+         device = actions_hidden_states.device
+ 
+-        proprio = proprio.reshape(batch_size, -1).to(torch.bfloat16)  # (bsz, proprio_dim)
++        proprio = proprio.reshape(batch_size, -1).to(torch.float32)  # (bsz, proprio_dim)
+         proprio_features = proprio_projector(proprio)  # (bsz, llm_dim)
+         proprio_features = proprio_features.unsqueeze(dim=1)  # (bsz, 1, llm_dim)
+ 

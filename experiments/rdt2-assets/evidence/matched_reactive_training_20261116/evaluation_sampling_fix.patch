@@ -1,0 +1,27 @@
+--- a/tenstorrent/autocast_fm.py
++++ b/tenstorrent/autocast_fm.py
+@@ -339,7 +339,7 @@
+         self.autocast_plans={}
+ 
+     def predict_velocity(self,state,noisy_action,timestep,cache,cross_mask):
+-        phase=ttnn.multiply(timestep,self.frequencies)
++        phase=ttnn.multiply(ttnn.typecast(timestep,ttnn.float32),self.frequencies)
+         embedding=ttml.autograd.create_tensor(ttnn.concat([ttnn.cos(phase),ttnn.sin(phase)],dim=3),False)
+         names=[name for name,_ in self.parameters.items()]
+         cache=[tuple(ttml.autograd.create_tensor(ttnn.typecast(value.get_value(ttml.autograd.PreferredPrecision.NATIVE),ttnn.bfloat16),False)
+@@ -353,7 +353,7 @@
+ 
+     def predict_action(self,state,noise,cache,cross_mask):
+         device=state.get_value(ttml.autograd.PreferredPrecision.NATIVE).device()
+-        time=ttnn.zeros((1,1,1,1),dtype=ttnn.float32,layout=ttnn.TILE_LAYOUT,device=device)
++        time=ttnn.zeros((1,1,1,1),dtype=ttnn.bfloat16,layout=ttnn.TILE_LAYOUT,device=device)
+         value=noise.get_value(ttml.autograd.PreferredPrecision.NATIVE)
+         steps=self.config['noise_scheduler']['num_inference_timesteps']
+         with no_grad():
+@@ -362,5 +362,5 @@
+                 update=ttnn.multiply(ttnn.typecast(prediction.get_value(ttml.autograd.PreferredPrecision.NATIVE),ttnn.float32),1/steps)
+                 update=ttnn.typecast(ttnn.typecast(update,ttnn.bfloat16),ttnn.float32)
+                 value=ttnn.add(value,update)
+-                time=ttnn.add(time,1/steps)
++                time=ttnn.add(time,1/steps,fast_and_approximate_mode=False)
+         return ttml.autograd.create_tensor(value,False)

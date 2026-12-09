@@ -1,0 +1,19 @@
+diff --git a/models/experimental/pi0/tt/ttnn_gemma.py b/models/experimental/pi0/tt/ttnn_gemma.py
+index 1ab7fe4..3590f3b 100644
+--- a/models/experimental/pi0/tt/ttnn_gemma.py
++++ b/models/experimental/pi0/tt/ttnn_gemma.py
+@@ -261,12 +261,12 @@ class GemmaAttentionTTNN:
+         # OPTIMIZATION 1: Single fused QKV linear (instead of 3 separate)
+         # Output: [batch, 1, seq, Q_dim + K_dim + V_dim]
+ 
+-        # Use WIDTH_SHARDED L1 memory config
++        # Use interleaved output for the 544-token LIBERO prefix on Blackhole
+         xqkv = ttnn.linear(
+             hidden_states,
+             self.wqkv,
+             dtype=ttnn.bfloat8_b,
+-            memory_config=ttnn.L1_WIDTH_SHARDED_MEMORY_CONFIG,
++            memory_config=ttnn.L1_MEMORY_CONFIG,
+             compute_kernel_config=self.compute_kernel_config_hifi2,
+         )
+ 

@@ -1,0 +1,53 @@
+--- a/mqe/envs/base/base_task.py
++++ b/mqe/envs/base/base_task.py
+@@ -55,7 +55,7 @@
+             self.device = 'cpu'
+ 
+         # graphics device for rendering, -1 for no rendering
+-        self.graphics_device_id = self.sim_device_id
++        self.graphics_device_id = -1 if self.headless else self.sim_device_id
+         # if self.headless == True and self.cfg.sim.no_camera:
+         #     self.graphics_device_id = -1
+ 
+--- a/mqe/envs/wrappers/go1_push_mid_wrapper.py
++++ b/mqe/envs/wrappers/go1_push_mid_wrapper.py
+@@ -56,7 +56,7 @@
+         else:
+             self.observation_space = spaces.Box(low=-float('inf'), high=float('inf'), shape=(2 + 3 * self.num_agents,), dtype=float)
+         self.action_space = spaces.Box(low=-1, high=1, shape=(3,), dtype=float)
+-        self.action_scale = torch.tensor([[[0.5, 0.5, 0.5],],], device="cuda").repeat(self.num_envs, self.num_agents, 1)
++        self.action_scale = torch.tensor([[[0.5, 0.5, 0.5],],], device=self.device).repeat(self.num_envs, self.num_agents, 1)
+         
+         # for hard setting of reward scales (not recommended)
+         
+@@ -204,7 +204,7 @@
+             if torch.any(self.env.stop_buf):
+                 action[self.env.stop_buf] = torch.tensor([0., 0., 0.], device=self.device).repeat(self.stop_buf.sum().item(), self.num_agents, 1)
+         # set static action
+-        # action = torch.tensor([[1.0, 0.0, 0.0]], device="cuda").repeat(self.num_envs, 1, 1)
++        # action = torch.tensor([[1.0, 0.0, 0.0]], device=self.device).repeat(self.num_envs, 1, 1)
+         obs_buf, _, termination, info = self.env.step((action * self.action_scale).reshape(-1, self.action_space.shape[0]))
+ 
+         # get agent state
+--- a/openrl_ws/test.py
++++ b/openrl_ws/test.py
+@@ -104,7 +104,7 @@
+ 
+ args = get_args()
+ env, _ = make_env(args, custom_cfg(args))
+-net = PPONet(env, device="cuda")  # Create neural network.
++net = PPONet(env, device=args.rl_device)  # Create neural network.
+ agent = PPOAgent(net)  # Initialize the agent.
+ 
+ if args.algo == "jrpo" or args.algo == "ppo":
+--- a/openrl_ws/utils.py
++++ b/openrl_ws/utils.py
+@@ -56,7 +56,7 @@
+ 
+     def step(self, actions, extra_data: Optional[Dict[str, Any]] = None, **kwargs):
+         """Step all environments."""
+-        actions = torch.from_numpy(0.5 * actions).cuda().clip(-1, 1)
++        actions = torch.from_numpy(0.5 * actions).to(self.env.device).clip(-1, 1)
+         
+         # target_pos = kwargs.get("target_pos", None)
+         # if target_pos is not None:

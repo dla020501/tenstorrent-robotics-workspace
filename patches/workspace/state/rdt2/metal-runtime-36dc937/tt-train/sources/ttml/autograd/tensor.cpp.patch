@@ -1,0 +1,17 @@
+--- a/tt-train/sources/ttml/autograd/tensor.cpp
++++ b/tt-train/sources/ttml/autograd/tensor.cpp
+@@ -59,7 +59,13 @@
+     // It is important to not use inline addition here
+     // m_grad might share memory with other tensors
+     constexpr ttsl::Span<const ttnn::operations::unary::EltwiseUnaryWithParam> none{};
+-    m_grad = ttnn::add(m_grad, grad, std::nullopt, std::nullopt, std::nullopt, none, none, none);
++    // BF16 training gradients need round-to-nearest-even. The default FPU
++    // fast path can bias repeated accumulation across shared conditions.
++    const std::optional<bool> accurate_bf16 =
++        m_grad.dtype() == ttnn::DataType::BFLOAT16 && grad.dtype() == ttnn::DataType::BFLOAT16
++            ? std::optional<bool>{false}
++            : std::nullopt;
++    m_grad = ttnn::add(m_grad, grad, std::nullopt, std::nullopt, std::nullopt, none, none, none, accurate_bf16);
+ }
+ 
+ void Tensor::backward(bool retain_graph) {

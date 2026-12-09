@@ -1,0 +1,70 @@
+--- a/models/demos/qwen25_vl/tt/model.py
++++ b/models/demos/qwen25_vl/tt/model.py
+@@ -112,6 +112,33 @@
+         )
+         return x
+ 
++    def prepare_pixel_input(self, pixel_values, window_index, patch_weight, seq_len):
++        """Reorder raw pixels on host, then execute the learned projection on device."""
++        patches, width = pixel_values.shape
++        spatial_merge_unit = self.args.hf_config.vision_config.spatial_merge_size**2
++        pixels = pixel_values.reshape(patches // spatial_merge_unit, spatial_merge_unit, width)
++        pixels = pixels[window_index].reshape(patches, width)
++        pixels = torch.nn.functional.pad(pixels, (0, 0, 0, seq_len - patches)).unsqueeze(0)
++        native_pixels = self.args.prepare_residual_tensor_prefill(pixels, force_replicated=False)
++        config = ttnn.WormholeComputeKernelConfig(
++            math_fidelity=ttnn.MathFidelity.HiFi4,
++            math_approx_mode=False,
++            fp32_dest_acc_en=True,
++            packer_l1_acc=True,
++        )
++        grid = self.args.mesh_device.compute_with_storage_grid_size()
++        output = ttnn.linear(
++            native_pixels,
++            patch_weight,
++            transpose_b=True,
++            dtype=ttnn.bfloat16,
++            memory_config=ttnn.DRAM_MEMORY_CONFIG,
++            compute_kernel_config=config,
++            core_grid=ttnn.CoreGrid(x=grid.x, y=grid.y),
++        )
++        ttnn.deallocate(native_pixels)
++        return output
++
+     def forward(
+         self,
+         x,
+@@ -191,6 +218,14 @@
+             state_dict=state_dict,
+             weight_cache_path=model_args.weight_cache_path(dtype),
+             dtype=dtype,
++        )
++        self.patch_weight = ttnn.from_torch(
++            reference_model.patch_embed.proj.weight.detach().reshape(self.tt_model.args.vision_dim, -1),
++            dtype=ttnn.bfloat16,
++            layout=ttnn.TILE_LAYOUT,
++            device=model_args.mesh_device,
++            memory_config=ttnn.DRAM_MEMORY_CONFIG,
++            mesh_mapper=ttnn.ReplicateTensorToMesh(model_args.mesh_device),
+         )
+ 
+     @property
+@@ -240,9 +275,6 @@
+                 patch_size=self.model_args.hf_config.vision_config.patch_size,
+             )
+ 
+-            # 3. Use reference model's patch embedding
+-            patch_input = self.reference_model.patch_embed(pixel_values)
+-
+             # 4. Prepare rotational embeddings (cos, sin) -> pad -> convert to TT tensors
+             cos_orig, sin_orig = position_embeddings
+             cos_orig, sin_orig = convert_rope_style_hf_to_meta(cos_orig, sin_orig)
+@@ -279,7 +311,7 @@
+             rot_mats = [cos, sin]
+ 
+             # 5. Prepare input tensor for the TT model using window_index
+-            tt_input = self.tt_model.prepare_input(patch_input, window_index, seq_len)
++            tt_input = self.tt_model.prepare_pixel_input(pixel_values, window_index, self.patch_weight, seq_len)
+ 
+             # --- TT Model Execution ---
+             tt_out = self.tt_model(

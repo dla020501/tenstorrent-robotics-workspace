@@ -1,0 +1,42 @@
+--- before/tenstorrent/vision_fp32.py
++++ after/tenstorrent/vision_fp32.py
+@@ -98,20 +98,24 @@
+     @staticmethod
+     def forward(ctx,x):
+         value=x.get_value(ttml.autograd.PreferredPrecision.NATIVE)
+-        assert value.dtype==ttnn.float32
++        assert value.dtype in (ttnn.float32,ttnn.bfloat16)
++        ctx.input_dtype=value.dtype
++        value=ttnn.typecast(value,ttnn.float32)
+         ctx.save_for_backward(value)
+-        return ttnn.gelu(value,variant=ttnn.GeluVariant.Accurate)
++        output=ttnn.gelu(value,variant=ttnn.GeluVariant.Accurate)
++        return ttnn.typecast(output,ctx.input_dtype)
+ 
+     @staticmethod
+     def backward(ctx,dy):
+         value,=ctx.saved_tensors
++        dy=ttnn.typecast(dy,ttnn.float32)
+         # The SDK's "Accurate" backward still saturates at x >= 3.1719,
+         # a BF16 threshold. Preserve the FP32 CDF + x*PDF derivative.
+         cdf=ttnn.multiply(ttnn.add(ttnn.erf(ttnn.multiply(value,0.7071067811865476),
+             fast_and_approximate_mode=False),1.0),0.5)
+         pdf=ttnn.multiply(ttnn.exp(ttnn.multiply(ttnn.multiply(value,value),-0.5),
+             fast_and_approximate_mode=False),0.3989422804014327)
+-        return ttnn.multiply(dy,ttnn.add(cdf,ttnn.multiply(value,pdf)))
++        return ttnn.typecast(ttnn.multiply(dy,ttnn.add(cdf,ttnn.multiply(value,pdf))),ctx.input_dtype)
+ 
+ 
+ class MatrixWeightGradient(ttml.autograd.Function):
+--- before/tenstorrent/ttml_qwen_vision.py
++++ after/tenstorrent/ttml_qwen_vision.py
+@@ -259,7 +259,8 @@
+         # Preserve each contiguous four-patch group while removing tile padding.
+         x = VisionMerge.apply(x,self.config.hidden_size*self.config.spatial_merge_size**2)
+         x = self.linear(x,'merger.mlp.0')
+-        x = VisionGELU.apply(x) if self.dtype==ttnn.float32 else ttml.ops.unary.gelu(x)
++        # BF16 GELU also needs FP32 intermediates and one final BF16 rounding.
++        x = VisionGELU.apply(x)
+         x = self.linear(x,'merger.mlp.2')
+         return VisionPermutation.apply(x,*permutations)
+ 

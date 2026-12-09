@@ -1,0 +1,44 @@
+--- a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/writer_cross_entropy_bw_interleaved_start_id.cpp
++++ b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/writer_cross_entropy_bw_interleaved_start_id.cpp
+@@ -18,6 +18,7 @@
+ 
+     constexpr uint32_t cb_target_idx = tt::CBIndex::c_1;
+     constexpr uint32_t cb_output_idx = tt::CBIndex::c_10;
++    constexpr uint32_t cb_precise_output_idx = tt::CBIndex::c_9;
+ 
+     constexpr uint32_t block_size = get_compile_time_arg_val(0);
+     constexpr uint32_t Wt = get_compile_time_arg_val(1);  // number of tiles in inner dimension
+@@ -55,9 +56,11 @@
+ 
+         for (uint32_t c = 0, idx = r * Wt; c < Wt; c += block_size) {
+             cb_wait_front(cb_output_idx, block_size);
++            cb_wait_front(cb_precise_output_idx, block_size);
+             uint32_t l1_read_addr = get_read_ptr(cb_output_idx);
+ 
+             auto write_output_l1_ptr = reinterpret_cast<uint16_t *>(l1_read_addr);
++            auto precise_output_l1_ptr = reinterpret_cast<uint32_t *>(get_read_ptr(cb_precise_output_idx));
+ 
+             while (target_indices_idx < TILE_HEIGHT) {
+                 uint32_t h = indices[target_indices_idx];
+@@ -76,13 +79,19 @@
+                 uint32_t index_inside_tile =
+                     (TILE_WIDTH * TILE_HEIGHT * local_tile_idx) + get_tilized_idx(h, target_value);
+ 
+-                float value = bfloat16_to_float(write_output_l1_ptr[index_inside_tile]);
++                float value = uint32_to_float(precise_output_l1_ptr[index_inside_tile]);
+                 value -= scaler;
+-                write_output_l1_ptr[index_inside_tile] = float_to_bfloat16(value);
++                // One round-to-nearest-even conversion, after FP32 target
++                // correction. float_to_bfloat16() truncates instead.
++                uint32_t bits;
++                std::memcpy(&bits, &value, sizeof(bits));
++                bits += 0x7FFFU + ((bits >> 16U) & 1U);
++                write_output_l1_ptr[index_inside_tile] = static_cast<uint16_t>(bits >> 16U);
+                 ++target_indices_idx;
+             }
+ 
+             write_tiles_by_row(cb_output_idx, output_addr_generator, idx, block_size, tile_bytes, block_size);
++            cb_pop_front(cb_precise_output_idx, block_size);
+             idx += block_size;
+         }
+ 

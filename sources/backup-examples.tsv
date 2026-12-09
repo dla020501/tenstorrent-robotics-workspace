@@ -1,0 +1,4 @@
+original_file	sha256	verified_by	supplier_download_page
+de-Spk0_man.pt	ba2c3e06c52ca02a851326d8a354188c8cafe4543c717d8beb8b64fe3466913a	SHA-256	https://github.com/microsoft/VibeVoice/blob/303b2833e01cff4578ec278bbfe536da54bd19fe/demo/voices/streaming_model/de-Spk0_man.pt
+episode_floating_xarm_dex3.hdf5	c95079edbe069aea961e1a63f84de3214582b900bbb56b37a1cd3d5bf0af478a	SHA-256	https://github.com/isaac-sim/IsaacSim/blob/87c95274f50836068b44eeb030bf62aa2108bdf8/source/extensions/isaacsim.replicator.teleop/isaacsim/replicator/teleop/tests/data/_episode_recorder/episode_floating_xarm_dex3.hdf5
+frame_250.safetensors	35723f2db499da3d9d121aa79d2ff4c748effd7c2ea92f277ec543a82fb843ca	Git LFS SHA-256	https://github.com/huggingface/lerobot/blob/b9cb121cb7d4e3e26ec5c906d08dda68d151ba52/tests/artifacts/datasets/lerobot/aloha_sim_insertion_human/frame_250.safetensors

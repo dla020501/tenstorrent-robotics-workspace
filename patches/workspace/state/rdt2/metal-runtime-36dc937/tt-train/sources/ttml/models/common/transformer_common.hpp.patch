@@ -1,0 +1,11 @@
+--- a/tt-train/sources/ttml/models/common/transformer_common.hpp
++++ b/tt-train/sources/ttml/models/common/transformer_common.hpp
+@@ -53,7 +53,7 @@
+     // define grad function and copy generator (in the state before forward pass)
+     autograd::GradFunction grad = [input, mask, out, forward_impl, generator]() mutable {
+         // detach input from existing graph
+-        auto input_detached = autograd::create_tensor(input->get_value());
++        auto input_detached = autograd::create_tensor(input->get_value(autograd::PreferredPrecision::NATIVE));
+         // enable gradients for the detached input so the graph is built during recomputation
+         input_detached->set_requires_grad(true);
+         // run forward pass again

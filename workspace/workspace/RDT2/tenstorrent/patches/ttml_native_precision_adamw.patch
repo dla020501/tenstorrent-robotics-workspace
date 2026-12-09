@@ -1,0 +1,80 @@
+diff --git a/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_device_operation.cpp b/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_device_operation.cpp
+index 045ca9aa..9e5b6e6a 100644
+--- a/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_device_operation.cpp
++++ b/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_device_operation.cpp
+@@ -96,8 +96,11 @@ void AdamWDeviceOperation::validate_on_program_cache_miss(
+ 
+     // Validate all tensors
+     check_tensor(param, "Parameter", tt::tt_metal::Layout::TILE, param_dtype);
+-    // Gradient is always bf16
+-    check_tensor(grad, "Gradient", tt::tt_metal::Layout::TILE, tt::tt_metal::DataType::BFLOAT16);
++    TT_FATAL(
++        grad.dtype() == tt::tt_metal::DataType::BFLOAT16 ||
++            (!is_half_precision && grad.dtype() == tt::tt_metal::DataType::FLOAT32),
++        "Gradient must be BFLOAT16, or FLOAT32 with FLOAT32 parameters");
++    check_tensor(grad, "Gradient", tt::tt_metal::Layout::TILE, grad.dtype());
+     // Optimizer states must match param dtype
+     check_tensor(exp_avg, "Exponential Average Buffer", tt::tt_metal::Layout::TILE, param_dtype);
+     check_tensor(exp_avg_sq, "Exponential Average Squared Buffer", tt::tt_metal::Layout::TILE, param_dtype);
+@@ -131,7 +134,8 @@ ttsl::hash::hash_t AdamWDeviceOperation::compute_program_hash(
+     auto stochastic_rounding = args.stochastic_rounding;
+     auto max_exp_avg_sq_initialized = tensor_args.max_exp_avg_sq.has_value();
+     auto hash = tt::tt_metal::operation::hash_operation<AdamWDeviceOperation>(
+-        amsgrad, stochastic_rounding, max_exp_avg_sq_initialized, param_tensor.dtype(), param_logical_shape);
++        amsgrad, stochastic_rounding, max_exp_avg_sq_initialized, param_tensor.dtype(),
++        tensor_args.grad.dtype(), param_logical_shape);
+ 
+     return hash;
+ }
+diff --git a/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_program_factory.cpp b/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_program_factory.cpp
+index c6a6513c..7b42ef14 100644
+--- a/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_program_factory.cpp
++++ b/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_program_factory.cpp
+@@ -237,7 +237,7 @@ AdamWProgramFactory::cached_program_t AdamWProgramFactory::create(
+ 
+     // Determine data formats based on param dtype
+     tt::DataFormat param_data_format = datatype_to_dataformat_converter(param.dtype());
+-    tt::DataFormat grad_data_format = tt::DataFormat::Float16_b;  // Gradient is always bf16
++    tt::DataFormat grad_data_format = datatype_to_dataformat_converter(grad.dtype());
+     tt::DataFormat intermediate_data_format = tt::DataFormat::Float32;
+ 
+     uint32_t param_single_tile_size_bytes = tt::tile_size(param_data_format);
+diff --git a/tt-train/sources/ttml/optimizers/adamw_full_precision.cpp b/tt-train/sources/ttml/optimizers/adamw_full_precision.cpp
+index 060dc2a6..ea93050b 100644
+--- a/tt-train/sources/ttml/optimizers/adamw_full_precision.cpp
++++ b/tt-train/sources/ttml/optimizers/adamw_full_precision.cpp
+@@ -23,9 +23,9 @@ AdamWFullPrecision::AdamWFullPrecision(
+     OptimizerBase(std::move(parameters)), m_config(config) {
+     for (const auto& [name, tensor_ptr] : m_parameters) {
+         if (tensor_ptr->get_requires_grad()) {
+-            // Create fp32 master weights from the initial bf16 weights
+-            auto bf16_weights = tensor_ptr->get_value(autograd::PreferredPrecision::HALF);
+-            auto fp32_master = ttnn::typecast(bf16_weights, tt::tt_metal::DataType::FLOAT32);
++            // Preserve native FP32 adapters as well as BF16 model weights.
++            auto weights = tensor_ptr->get_value(autograd::PreferredPrecision::NATIVE);
++            auto fp32_master = ttnn::typecast(weights, tt::tt_metal::DataType::FLOAT32);
+             m_master_weights.emplace(name, autograd::create_tensor(fp32_master, /* requires_grad */ false));
+ 
+             // Create fp32 momentum buffers
+@@ -49,7 +49,7 @@ AdamWFullPrecision::AdamWFullPrecision(
+ void AdamWFullPrecision::zero_grad() {
+     for (auto& [name, tensor_ptr] : m_parameters) {
+         if (tensor_ptr->get_requires_grad() && tensor_ptr->is_grad_initialized()) {
+-            tensor_ptr->set_grad(core::zeros_like(tensor_ptr->get_value()));
++            tensor_ptr->set_grad(core::zeros_like(tensor_ptr->get_value(autograd::PreferredPrecision::NATIVE)));
+         }
+     }
+ }
+@@ -95,9 +95,9 @@ void AdamWFullPrecision::step() {
+             m_config.epsilon,
+             m_config.weight_decay);
+ 
+-        // Convert updated fp32 master weights back to bf16 visible weights
+-        auto updated_bf16_weights = ttnn::typecast(master_weights, tt::tt_metal::DataType::BFLOAT16);
+-        theta_ptr->set_value(updated_bf16_weights);
++        // Retain the parameter's original visible dtype after every update.
++        const auto dtype = theta_ptr->get_value(autograd::PreferredPrecision::NATIVE).dtype();
++        theta_ptr->set_value(ttnn::typecast(master_weights, dtype));
+     }
+ }
+ 

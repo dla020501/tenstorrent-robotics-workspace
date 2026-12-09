@@ -1,0 +1,106 @@
+--- a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/compute/cross_entropy_bw_kernel.cpp
++++ b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/compute/cross_entropy_bw_kernel.cpp
+@@ -44,7 +44,7 @@
+ constexpr auto cb_max_value_after_reduction = tt::CBIndex::c_6;
+ constexpr auto cb_exp_sum_before_reduction = tt::CBIndex::c_7;
+ constexpr auto cb_exp_sum_after_reduction = tt::CBIndex::c_8;
+-constexpr auto cb_mat_mul_reduce = tt::CBIndex::c_9;
++constexpr auto cb_precise_output = tt::CBIndex::c_9;
+ constexpr auto cb_output = tt::CBIndex::c_10;
+ 
+ constexpr uint32_t onetile = 1U;
+@@ -227,8 +227,8 @@
+         // exp via the shared SDPA path: on Blackhole this dispatches to the hand-scheduled
+         // TTI exp (~3x cheaper on the SFPU than the generic accurate exp_tile at bf16
+         // output precision); on Wormhole it falls back to the same accurate sfpi exp.
+-        sdpa_exp_tile_init();
+-        sdpa_exp_tile(working_register);  // calculate exp for each tile in tile register
++        exp_tile_init<false>();
++        exp_tile<false>(working_register);  // calculate exp for each tile in tile register
+ 
+         if constexpr (do_mask_w) {
+             if (col + 1 == Wt) {
+@@ -291,8 +291,8 @@
+             sub_binary_tile(
+                 working_register, max_value_register, working_register);  // subtract max value from each tile
+ 
+-            sdpa_exp_tile_init();
+-            sdpa_exp_tile(working_register);  // calculate exp for each tile in tile register
++            exp_tile_init<false>();
++            exp_tile<false>(working_register);  // calculate exp for each tile in tile register
+ 
+             if constexpr (do_mask_w) {
+                 if (col + 1 == Wt) {
+@@ -332,29 +332,16 @@
+     cb_wait_front(cb_exp_sum_before_reduction, onetile);
+     cb_reserve_back(cb_exp_sum_after_reduction, onetile);
+ 
+-    // use only for testing
+-    cb_wait_front(cb_mat_mul_reduce, onetile);
+-
+     tile_regs_acquire();
+     const uint32_t reduction_register = 0;
+ 
+-    // reconfig_data_format(cb_exp_sum_before_reduction, cb_reduction_scaler);
+-    // reduce_init<PoolType::SUM, ReduceDim::REDUCE_ROW>(
+-    //     cb_exp_sum_before_reduction, cb_reduction_scaler, cb_exp_sum_after_reduction);
+-    // reduce_tile<PoolType::SUM, ReduceDim::REDUCE_ROW>(
+-    //     cb_exp_sum_before_reduction,
+-    //     cb_reduction_scaler,
+-    //     /* tile_idx */ 0,
+-    //     /* tile_idx */ 0,
+-    //     /* reduction_register */ reduction_register);
+-    // reduce_uninit();
+-
+-    // We used matmul_tiles instead of reduce_tile, because reduce_tile causes a loss of precision. The same issue has
+-    // been observed in moreh’s ops.
+-    reconfig_data_format(cb_mat_mul_reduce, cb_exp_sum_before_reduction);
+-    matmul_init(cb_exp_sum_before_reduction, cb_mat_mul_reduce, 0);
+-    matmul_tiles(
+-        cb_exp_sum_before_reduction, cb_mat_mul_reduce, /* tile_idx */ 0, /* tile_idx */ 0, reduction_register);
++    // Keep the denominator in FP32. An FPU matmul reduction reads FP32
++    // operands through TF32; copy to DST and reduce with SFPU instead.
++    reconfig_data_format_srca(cb_exp_sum_before_reduction);
++    copy_init(cb_exp_sum_before_reduction);
++    copy_tile(cb_exp_sum_before_reduction, 0, reduction_register);
++    sfpu_reduce_init<PoolType::SUM, DataFormat::Float32, true>();
++    sfpu_reduce<PoolType::SUM, DataFormat::Float32, ReduceDim::REDUCE_ROW, true>(reduction_register);
+ 
+     recip_tile_init();
+     recip_tile(reduction_register);  // DST[0] = 1/sum(exp(x))
+@@ -396,6 +383,7 @@
+             cb_wait_front(cb_input, block_size);
+ #endif
+             cb_reserve_back(cb_output, block_size);
++            cb_reserve_back(cb_precise_output, block_size);
+ 
+             tile_regs_acquire();
+             reconfig_data_format(cb_exp_sum_after_reduction, cb_exp_sum_after_reduction);
+@@ -421,8 +409,8 @@
+                     /* tile_idx */ 0,
+                     /* register idx */ block_idx);
+ 
+-                sdpa_exp_tile_init();
+-                sdpa_exp_tile(block_idx);  // calculate exp for each tile in tile register
++                exp_tile_init<false>();
++                exp_tile<false>(block_idx);  // calculate exp for each tile in tile register
+ 
+                 mul_binary_tile_init();
+                 mul_binary_tile(block_idx, sum_exp_register, block_idx);  // multiply by scaler
+@@ -451,11 +439,16 @@
+             tile_regs_commit();
+ 
+             tile_regs_wait();
++            pack_reconfig_data_format(cb_precise_output);
++            for (uint32_t block_idx = 0; block_idx < block_size; ++block_idx) {
++                pack_tile(block_idx, cb_precise_output);
++            }
+             pack_reconfig_data_format(cb_output);
+             for (uint32_t block_idx = 0; block_idx < block_size; ++block_idx) {
+                 pack_tile(block_idx, cb_output);
+             }
+             tile_regs_release();
++            cb_push_back(cb_precise_output, block_size);
+             cb_push_back(cb_output, block_size);
+ 
+ #ifndef EVERYTHING_FITS_IN_L1

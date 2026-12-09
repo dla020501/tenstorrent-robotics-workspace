@@ -1,0 +1,10 @@
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+export DECPLM_REPO="${DECPLM_REPO:-/workspace/workspace/Decentralized-Pinch-Lift-Move}"
+export PYTHONPATH="$here:$DECPLM_REPO:$DECPLM_REPO/.venv-tt/lib/python3.12/site-packages${PYTHONPATH:+:$PYTHONPATH}"
+export MAPUSH_CHIP="${MAPUSH_CHIP:-17}"
+export PJRT_DEVICE=TT TT_VISIBLE_DEVICES="$MAPUSH_CHIP" TT_METAL_VISIBLE_DEVICES="$MAPUSH_CHIP" XLA_STABLEHLO_COMPILE=1
+export MAPUSH_FORGE_PYTHON="${MAPUSH_FORGE_PYTHON:-/opt/venvs/forge/bin/python}"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 LP_NUM_THREADS=1
+export TMPDIR="$here/tmp" TT_METAL_CACHE="$here/cache" PYTHONDONTWRITEBYTECODE=1
+export MUJOCO_GL=egl PYOPENGL_PLATFORM=egl EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1
+ulimit -c 0

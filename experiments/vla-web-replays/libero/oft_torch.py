@@ -1,0 +1,94 @@
+import sys,types,json,torch,numpy as np,h5py
+from pathlib import Path
+from PIL import Image
+from torch import nn
+from safetensors import safe_open
+from transformers import AutoTokenizer
+from tt_smolvla.tt_backend import TTLinear,TTBackend
+from sim_eval import evaluate
+root=Path(__file__).parent.resolve();source=root/'src/openvla-oft'
+for n in ['prismatic','prismatic.training','prismatic.models','prismatic.vla','prismatic.extern','prismatic.extern.hf']:
+    m=types.ModuleType(n);m.__path__=[str(source/n.replace('.','/'))];sys.modules[n]=m
+from prismatic.extern.hf.modeling_prismatic import OpenVLAForActionPrediction,OpenVLAConfig
+from prismatic.extern.hf.processing_prismatic import PrismaticImageProcessor
+from prismatic.models.action_heads import L1RegressionActionHead
+from prismatic.models.projectors import ProprioProjector
+torch.set_num_threads(5)
+
+base=root/'downloads/OFT-Original'
+cfg=OpenVLAConfig.from_pretrained(base)
+net=OpenVLAForActionPrediction.from_pretrained(base,config=cfg,torch_dtype=torch.bfloat16,attn_implementation='eager',low_cpu_mem_usage=True).eval().requires_grad_(False)
+net.vision_backbone.set_num_images_in_input(2)
+stats=json.loads((base/'dataset_statistics.json').read_text());key='libero_object_no_noops';net.norm_stats=stats
+head=L1RegressionActionHead(input_dim=4096,hidden_dim=4096,action_dim=7)
+prop=ProprioProjector(llm_dim=4096,proprio_dim=8)
+for module,filename in [(head,'action_head--300000_checkpoint.pt'),(prop,'proprio_projector--300000_checkpoint.pt')]:
+    state=torch.load(base/filename,map_location='cpu',weights_only=True)
+    module.load_state_dict({k.removeprefix('module.'):v for k,v in state.items()},strict=True)
+    module.bfloat16().eval().requires_grad_(False)
+tok=AutoTokenizer.from_pretrained(base);image_proc=PrismaticImageProcessor.from_pretrained(base);be=TTBackend(device_ids=[0])
+class Dense(TTLinear):
+    def forward(self,x):return super().forward(x.float()).to(x.dtype)
+def wrap(module):
+    for n,m in list(module.named_children()):
+        if isinstance(m,nn.Linear):
+            setattr(module,n,Dense(m.float(),be).requires_grad_(True))
+        else:wrap(m)
+wrap(head)
+cached=[]
+real_predict=head.predict_action
+def capture(actions_hidden_states):
+    if collecting:cached.append(actions_hidden_states.detach().clone())
+    return real_predict(actions_hidden_states)
+head.predict_action=capture
+collecting=True
+def norm(x,stat):
+    lo=np.array(stat['q01']);hi=np.array(stat['q99']);mask=stat.get('mask',np.ones_like(lo,dtype=bool))
+    return np.clip(np.where(mask,2*(x-lo)/(hi-lo+1e-8)-1,x),-1,1)
+def action(task,im,wrist,st):
+    processed=[]
+    for img in (im,wrist):
+        p=Image.fromarray(img).resize((224,224),Image.Resampling.LANCZOS)
+        p=p.crop((6,6,218,218)).resize((224,224),Image.Resampling.BILINEAR)
+        processed.append(image_proc(p,return_tensors='pt')['pixel_values'])
+    prompt='In: What action should the robot take to '+task.lower()+'?\nOut:'
+    args=tok(prompt,return_tensors='pt');pixels=torch.cat(processed,1).bfloat16()
+    with torch.no_grad(): a,_=net.predict_action(**args,pixel_values=pixels,proprio=norm(st,stats[key]['proprio']),proprio_projector=prop,action_head=head,unnorm_key=key,do_sample=False)
+    a[:,6]=-np.sign(2*a[:,6]-1);return a
+p=next(Path('/data/libero/libero_object').glob('*alphabet*'))
+task=p.stem.removesuffix('_demo').replace('_',' ')
+samples=[]
+with h5py.File(p) as f:
+    for demo,t in [(8,24),(9,48),(46,32)]:
+        d=f[f'data/demo_{demo}'];o=d['obs'];y=d['actions'][t+1:t+9].copy();y[:,6]=(1-y[:,6])/2
+        samples.append(((task,o['agentview_rgb'][t][::-1,::-1],o['eye_in_hand_rgb'][t][::-1,::-1],np.r_[o['ee_states'][t],o['gripper_states'][t]]),torch.tensor(norm(y,stats[key]['action']),dtype=torch.float32)[None]))
+
+out=Path('/data/s2/minseok/vla-web-replays/libero/results/oft_torch.json')
+pars=[p for p in head.parameters() if p.requires_grad]
+initial=[p.detach().clone() for p in pars]
+def restore(vals):
+    with torch.no_grad():
+        for p,w in zip(pars,vals):p.copy_(w)
+res=dict(scope='moojink official merged multi-suite PyTorch checkpoint at 300000 steps. All 4 linear weights and biases of L1RegressionActionHead trainable, LayerNorm/proprio projector and VLM on CPU. Original L1 objective, two SGD steps, batch1, fixed seed. No backbone fine-tuning.',linears=sum(isinstance(m,Dense) for m in head.modules()),parameters=sum(p.numel() for p in pars),training={},rollouts=[])
+be.enabled=False
+for s,y in samples:action(*s)
+collecting=False
+assert len(cached)==3
+params={};before={}
+def loss(i):
+    h=cached[i];torch.manual_seed(66+i)
+    a=real_predict(h)
+    return (a.float()-samples[i][1]).abs().mean()
+for mode in ('cpu','tt'):
+    restore(initial);be.enabled=mode=='tt';before[mode]=action(*samples[2][0])
+    with torch.no_grad():b=[float(loss(i)) for i in range(3)]
+    opt=torch.optim.SGD(pars,lr=1e-5)
+    for i in range(2):
+        opt.zero_grad(set_to_none=True);loss(i).backward();opt.step()
+    with torch.no_grad():a=[float(loss(i)) for i in range(3)]
+    params[mode]=[p.detach().clone() for p in pars];res['training'][mode]=dict(before=b,after=a);out.write_text(json.dumps(res,indent=2));print(mode,b,a,flush=True)
+d=before['cpu']-before['tt'];res.update(mae6=float(abs(d[:,:6]).mean()),maxabs6=float(abs(d[:,:6]).max()),counts=dict(be.counts),max_weight_difference=max(float((a-b).abs().max()) for a,b in zip(params['cpu'],params['tt'])));out.write_text(json.dumps(res,indent=2))
+for tr,ev in [('cpu','cpu'),('tt','tt'),('cpu','tt'),('tt','cpu')]:
+    restore(params[tr]);be.enabled=ev=='tt';row=evaluate(action,'libero_object')
+    res['rollouts'].append(dict(train=tr,eval=ev,**row));out.write_text(json.dumps(res,indent=2));print(row,flush=True)
+be.close()

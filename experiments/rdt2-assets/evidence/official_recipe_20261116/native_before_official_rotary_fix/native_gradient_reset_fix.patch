@@ -1,0 +1,32 @@
+--- a/experiments/run_official_recipe_native.py
++++ b/experiments/run_official_recipe_native.py
+@@ -94,6 +94,8 @@
+     for name in names:parameters[name]=expert.parameters[name]
+     optimizer=ttml.optimizers.AdamWFullPrecision(parameters,ttml.optimizers.AdamWFullPrecisionConfig.make(lr=1e-4,beta1=.9,beta2=.999,epsilon=1e-8,weight_decay=.01))
+     accumulator=Fp32GradientAccumulator(parameters);clip=Fp32ClipGradNorm(parameters,1.)
++    gradient_shapes={tuple(p.get_value(ttml.autograd.PreferredPrecision.NATIVE).shape) for p in parameters.values()}
++    zero_gradients={shape:ttnn.zeros(shape,dtype=ttnn.float32,layout=ttnn.TILE_LAYOUT,device=device) for shape in gradient_shapes}
+     source=Path('/data/s2/minseok/rdt2-assets/rdt2_vq');qconfig=Qwen2_5_VLConfig.from_pretrained(source,local_files_only=True)
+     index=json.loads((source/'model.safetensors.index.json').read_text())['weight_map'];qweights={}
+     for filename in sorted(set(index.values())):
+@@ -108,7 +110,8 @@
+         batch=torch.load(path,weights_only=True,map_location='cpu');assert batch['step']==step and batch['target'].shape==(64,24,20)
+         raw=batch['raw'];offset=0;losses=[];feature_seconds=[];begin=time.monotonic();accumulator.reset()
+         for sample in range(64):
+-            context.reset_graph();optimizer.zero_grad()
++            context.reset_graph()
++            for p in parameters.values():p.set_grad(zero_gradients[tuple(p.get_value(ttml.autograd.PreferredPrecision.NATIVE).shape)])
+             valid=raw['attention_mask'][sample].bool()
+             ids=raw['input_ids'][sample:sample+1,valid].clone();grid=raw['image_grid_thw'][sample:sample+1]
+             patches=int(grid.prod());single={'input_ids':ids,'attention_mask':torch.ones_like(ids),
+@@ -128,7 +131,9 @@
+             loss=expert.loss(state,target,noise,timestep,selected,cross_mask)
+             losses.append(float(loss.to_numpy(ttnn.float32,precision=ttml.autograd.PreferredPrecision.NATIVE).reshape(-1)[0]))
+             assert torch.isfinite(torch.tensor(losses[-1]));Batch64Loss.apply(loss).backward(False)
+-            assert all(p.is_grad_initialized() for p in parameters.values());accumulator.add()
++            assert all(p.is_grad_initialized() and p.get_grad().dtype==ttnn.float32 for p in parameters.values())
++            assert all(p.get_grad().buffer_address()!=zero_gradients[tuple(p.get_value(ttml.autograd.PreferredPrecision.NATIVE).shape)].buffer_address() for p in parameters.values())
++            accumulator.add()
+             report['stage']=f'official NPU update {step}/1000000 sample {sample+1}/64'
+             tmp=root/'native_progress.tmp';tmp.write_text(json.dumps(report,indent=2)+'\n');tmp.rename(root/'native_progress.json')
+             print(report['stage'],losses[-1],flush=True)

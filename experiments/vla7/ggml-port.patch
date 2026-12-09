@@ -1,0 +1,24 @@
+diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
+index 046f17ca0..d533ac7f9 100644
+--- a/ggml/src/ggml-cpu/ggml-cpu.c
++++ b/ggml/src/ggml-cpu/ggml-cpu.c
+@@ -1252,6 +1252,7 @@ static void ggml_compute_forward_mul_mat_one_chunk(
+     }
+ }
+ 
++#include "/data/s2/minseok/vla7/hook.h"
+ void ggml_compute_forward_mul_mat(
+         const struct ggml_compute_params * params,
+               struct ggml_tensor * dst) {
+@@ -1259,6 +1260,11 @@ void ggml_compute_forward_mul_mat(
+     const struct ggml_tensor * src0 = dst->src[0];
+     const struct ggml_tensor * src1 = dst->src[1];
+ 
++    const char *probe = getenv("VLA_PROJECTION_NAME");
++    if(probe && !strcmp(src0->name,probe)){
++        if(params->ith==0) execute_projection(src0,src1,dst,getenv("VLA_PROJECTION_SOCKET"));
++        return;
++    }
+     const int32_t hint = ggml_get_op_params_i32(dst, 1);
+     if (hint == GGML_HINT_SRC0_IS_HADAMARD && !params->use_ref) {
+         ggml_compute_forward_fwht(params, dst);

@@ -1,0 +1,51 @@
+--- a/train.py
++++ b/train.py
+@@ -59,10 +59,11 @@
+             torch_dtype=weight_dtype,
+             device_map=args.local_rank,
+         )
+-        model.add_adapter(lora_config)
+-        model.enable_adapters()
+-        model = prepare_model_for_kbit_training(model)
++        if args.use_qlora:
++            model = prepare_model_for_kbit_training(model)
+         model = get_peft_model(model, lora_config)
++        if args.gradient_checkpointing:
++            model.enable_input_require_grads()
+     else:
+         model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+             args.pretrained_model_name_or_path,
+@@ -82,10 +83,7 @@
+ 
+     valid_action_id_length = vae.pos_id_len + vae.rot_id_len + vae.grip_id_len
+ 
+-    processor.tokenizer.add_special_tokens(
+-        {"additional_special_tokens": ["<action>"]},
+-        replace_additional_special_tokens=False,
+-    )
++    processor.tokenizer.add_tokens(["<action>"], special_tokens=True)
+ 
+     with open(args.dataset, "r") as f:
+         hostname = socket.gethostname()
+@@ -146,12 +144,7 @@
+ 
+         batch = processor(text=texts, images=images, return_tensors="pt", padding=True)
+         for i, (input_ids, action) in enumerate(zip(batch["input_ids"], actions)):
+-            action_idx = (
+-                input_ids
+-                == processor.tokenizer.additional_special_tokens_ids[
+-                    processor.tokenizer.additional_special_tokens.index("<action>")
+-                ]
+-            )
++            action_idx = input_ids == processor.tokenizer.convert_tokens_to_ids("<action>")
+             input_ids[action_idx] = action
+             batch["input_ids"][i] = input_ids
+ 
+@@ -211,6 +204,7 @@
+         dataloader_num_workers=args.dataloader_num_workers,
+         # dataloader_persistent_workers=True, # NOTE: DO NOT TOGGLE this on, which may result threads leakage
+         gradient_checkpointing=args.gradient_checkpointing,
++        gradient_checkpointing_kwargs={"use_reentrant": False},
+         log_level=args.log_level,
+         ignore_data_skip=isinstance(train_ds, torch.utils.data.IterableDataset),    # Do not skip the data when use IterableDataset, otherwise the resume will be EXTREMELY SLOW
+         accelerator_config={
