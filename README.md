@@ -1,36 +1,90 @@
-# Tenstorrent Blackhole 로보틱스 실험 결과
+# Tenstorrent Blackhole 로보틱스 모델 포팅
 
-로보틱스 정책 21종에서 원본 PyTorch·JAX 코드와 Blackhole 포트를 비교했습니다. NPU가 맡은 범위는 모델마다 다릅니다. 표의 **성공/시행**은 실제 에피소드 수입니다. 1/1이면 해당 초기 상태에서 한 번 실행해 성공했다는 뜻입니다.
+로보틱스 정책 **21종**을 Blackhole에서 실행하며 작성한 포팅 코드와 실험 기록을 공개합니다. 원본 PyTorch·JAX를 그대로 실행한 결과, 직접 수정한 구현, 같은 입력이나 같은 초기 상태에서 얻은 측정값을 모델별로 연결했습니다. RDT2-FM과 VLA-JEPA는 외부 공개 포트를 사용한 별도 사례로 수록했습니다.
 
-[학습 전후 성공률](#학습-후-rollout은-개선됐나) · [PCIe x8 지연시간](#pcie-x8-지연시간) · [영상 16편](#rollout-영상) · [재현 명령](#직접-재현하기) · [changh95 포트 비교](#changh95-공개-포트와-실제-사용한-코드)
+[모델별 코드](#모델별-포팅-코드) · [수정과 문제 해결](#포팅-중-수정한-코드와-검증-결과) · [학습 전후 결과](#학습-후-rollout은-개선됐나) · [rollout 영상 16편](#rollout-영상) · [PCIe x8 지연시간](#pcie-x8-지연시간) · [재현 명령](#직접-재현하기) · [changh95 포트 출처](#changh95-공개-포트와-실제-사용한-코드)
 
-## Rollout 결과
+## 모델별 포팅 코드
 
-**PushT는 두 장치에서 모두 성공했고, VLA-Adapter는 NPU 최종층 구현에 따라 성공과 실패가 갈렸습니다.** 아래 각 행은 가중치와 초기 상태를 고정하고 정책을 평가할 장치나 구현만 바꾼 결과입니다. 물리 시뮬레이션은 CPU에서 실행했습니다.
+[8종의 동일 가중치 rollout](#rollout-결과)과 [13종의 VLA 행동층·오프라인 RL 구현](#vla-행동층과-오프라인-rl-포트)에서 모델을 찾을 수 있습니다.
 
-| 정책 · 조건 | CPU 평가 | NPU 평가 |
+### Rollout 결과
+
+같은 가중치와 초기 상태에서 정책을 실행했습니다. 모델명을 누르면 해당 NPU 구현을, **기록**을 누르면 실험 수치를 볼 수 있습니다. **성공/시행** 뒤의 정수는 종료 스텝입니다. 물리 시뮬레이션은 CPU에서 실행했습니다.
+
+| 포팅 코드 · NPU 실행 범위 | CPU 평가 | NPU 평가 |
 |---|---:|---:|
-| **MAPush** · 중간 정책 | **169/300** (56.3%) | **159/300** (53.0%) |
-| **VLA-Adapter** · 96회 학습 | **1/1** (128) | 원본층 **1/1** (156)<br>포트 **0/1** (280) |
-| **decPLM** · 들기·이동 | **1/3** | **0/3** |
-| **Diffusion Policy** · PushT | **1/1** (199) | **1/1** (199) |
-| **π₀** · LIBERO | **1/1** (166) | 원본층 **1/1** (138)<br>포트 **1/1** (166) |
-| **Octo-Small** · LIBERO | **0/1** (280) | **0/1** (280) |
-| **ACT** · 큐브 전달 | **0/1** (300) | **0/1** (300) |
-| **FlowPolicy** · Hammer | **0/2** (각 200) | **0/2** (각 200) |
+| [**MAPush**](experiments/fp32-nov29/mid/resident_ppo.py) · 중간 정책 · [기록](reports/reproduction-checks.json) | **169/300** (56.3%) | **159/300** (53.0%) |
+| [**VLA-Adapter**](experiments/port-nov30/threeway/heads/adapter_roll.py) · 최종 투영층 · [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/vla-adapter.json) | **1/1** (128) | 원본층 **1/1** (156)<br>포트 **0/1** (280) |
+| [**decPLM**](experiments/fp32-nov29/decplm/implementation/decplm_mujoco/backend.py) · 상·하위 정책 · [기록](reports/reproduction-checks.json) | **1/3** | **0/3** |
+| [**Diffusion Policy**](experiments/port-nov30/device-only-kernels/diffusion_bridge/worker.py) · PushT 최종 Conv1d · [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/diffusion-policy.json) | **1/1** (199) | **1/1** (199) |
+| [**π₀**](experiments/port-nov30/threeway/openpi/rollout_device.py) · JAX 정책의 최종 투영층 · [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/pi0-episodes.json) | **1/1** (166) | 원본층 **1/1** (138)<br>포트 **1/1** (166) |
+| [**Octo-Small**](experiments/port-nov30/threeway/policies/octo_score_worker.py) · 확산 헤드 · [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/octo-episodes.json) | **0/1** (280) | **0/1** (280) |
+| [**ACT**](experiments/fp32-nov29/tasks/act_full_roll.py) · 전체 정책 · [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/act.json) | **0/1** (300) | **0/1** (300) |
+| [**FlowPolicy**](experiments/port-nov30/device-only-kernels/flow_bridge/worker.py) · Hammer 최종 Conv1d · [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/flowpolicy.json) | **0/2** (각 200) | **0/2** (각 200) |
 
-괄호 안의 정수는 종료 스텝입니다. VLA-Adapter는 NPU 포트와 같은 순서로 합산한 **CPU 대조군도 280스텝에 실패**했고, 적용한 행동열이 포트와 일치했습니다. [세 경로 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/native/adapter-threeway.mp4) · [네 경로의 측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/vla-adapter.json)
+**원본층**은 원래 프레임워크 연산을 NPU에서 실행한 경우이고, **포트**는 직접 작성한 FP32 연산입니다. 1/1은 초기 상태 하나에서 얻은 결과입니다.
 
 <details>
-<summary>표에 사용한 가중치·시드·NPU 포팅 범위</summary>
+<summary>8종의 가중치·시드와 rollout 실행 코드</summary>
 
-- **MAPush·decPLM**은 CPU에서 학습한 같은 가중치로 평가했습니다. MAPush는 같은 초기 상태 300개, decPLM은 PhysX 시드 3개입니다. decPLM은 상자를 들어 올린 뒤 수평으로 10 cm 이상 옮기는 자체 기준을 사용했습니다.
-- **VLA-Adapter·π₀**는 각각 Object-Pro 행동 헤드와 openpi JAX 정책의 최종 투영층만 바꿨습니다. ‘원본층’은 원래 프레임워크 연산을 NPU로 보낸 경로, ‘포트’는 직접 작성한 FP32 연산입니다. **Octo**는 LIBERO Object 초기 상태 0에서 확산 헤드를 NPU로 옮겼습니다.
-- **PushT**는 시드 42에서 최종 Conv1d를 포팅했고 양쪽 최고 보상은 1.0입니다. **ACT**는 시드 42의 ALOHA Transfer Cube에서 배포 가중치를 사용했고 양쪽 최고 보상은 2.0입니다. **FlowPolicy**는 Adroit Hammer 시드 42·43에서 평가했습니다.
-
-[에피소드별 측정값](reports/reproduction-checks.json) · [영상별 실험 조건](reports/rollout-videos.csv)
+- **MAPush**는 CPU 학습 가중치로 같은 초기 상태 300개를 평가했습니다. **decPLM**은 CPU 학습 가중치와 PhysX 시드 3개를 사용했고, 상자를 들어 올린 상태로 수평 10 cm 이상 옮기는 자체 기준을 적용했습니다. [MAPush 평가](experiments/fp32-nov29/mid/author_updated.py) · [decPLM 평가](experiments/fp32-nov29/decplm/rollout.py) · [성공 판정](experiments/fp32-nov29/decplm/score_fp32.py)
+- **VLA-Adapter**는 Object-Pro 최종층을 96회 갱신한 뒤 LIBERO Object 초기 상태 0에서 비교했습니다. **π₀**와 **Octo**도 LIBERO Object 초기 상태 0에서 각각 마친 스텝을 기록했습니다. [VLA-Adapter 평가](experiments/port-nov30/threeway/heads/adapter_roll.py) · [π₀ 평가](experiments/port-nov30/threeway/openpi/closed_loop.py) · [Octo 평가](experiments/port-nov30/threeway/policies/octo_closed_loop.py)
+- **Diffusion Policy**는 PushT 시드 42에서 양쪽 최고 보상 1.0, **ACT**는 배포 가중치를 사용한 ALOHA Transfer Cube 시드 42에서 양쪽 최고 보상 2.0을 기록했습니다. **FlowPolicy**는 Adroit Hammer 시드 42·43에서 평가했습니다. [PushT 평가](scripts/pusht.py) · [ACT 원본 평가](experiments/port-nov30/device-only-kernels/act_original_roll.py) · [FlowPolicy 원본 평가](experiments/port-nov30/device-only-kernels/flow_original_roll.py) · [포트 평가](experiments/port-nov30/regression/flow_roll.py)
 
 </details>
+
+### VLA 행동층과 오프라인 RL 포트
+
+아래 13종은 NPU에서 검증한 부분과 그 측정값을 함께 표기했습니다. **출력 오차**는 같은 입력에서 CPU 기준과 포팅층 출력의 최대 절대차입니다. 과제 성공 횟수는 [학습 전후 rollout 표](#학습-후-rollout은-개선됐나)에서 볼 수 있습니다.
+
+<details>
+<summary><strong>VLA 10종</strong> · OpenVLA, OpenVLA-OFT, MergeVLA, HumanVLA, GR00T, Diffusion-VLA, DexVLA, EdgeVLA, SmolVLA, DreamVLA</summary>
+
+| 모델 | 포팅 코드와 범위 | 측정 결과 |
+|---|---|---|
+| OpenVLA | [7B 정책의 행동 토큰 256행 갱신](experiments/port-nov30/threeway/rl/open_update.py) | 전체 어휘 교차엔트로피 손실은 CPU·포트 모두 **6.351371**. [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/openvla.json) |
+| OpenVLA-OFT | [행동 헤드의 마지막 4096→7 선형층](experiments/port-nov30/threeway/heads/fixed.py) | 출력 오차 **5.66×10⁻⁷**. [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/openvla-oft.json) |
+| MergeVLA | [전문가 4개를 병합한 정책의 마지막 896→7 선형층](experiments/port-nov30/threeway/heads/fixed.py) | 출력 오차 **2.76×10⁻⁷**. [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/mergevla.json) |
+| HumanVLA | [카메라·언어 입력 정책의 actor 최종층](experiments/port-nov30/threeway/policies/human_full.py) | 원본 NPU도 카메라 입력으로 행동을 출력. CPU와 최대차 **0.001828**. 원래 가구 이동 과제는 미측정. [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/humanvla.json) |
+| GR00T N1.5 | [LIBERO 행동 디코더의 로봇 유형별 선형층](experiments/port-nov30/threeway/policies/compare.py) | 출력 오차 **1.55×10⁻⁶**. NVIDIA 베이스의 [로더 실행 기록](experiments/port-nov30/threeway/groot-full/README.md) · [층 측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/groot.json) |
+| Diffusion-VLA | [U-Net 조건 입력층과 샘플링 경로](experiments/port-nov30/threeway/policies/dex_author.py) | 수정한 CPU 구현과 혼합 포트의 샘플 최대차 **6.32×10⁻⁶**. 원래 실물 과제 미측정. [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/divla.json) |
+| DexVLA | [Stage 1 ScaleDP 최종층과 샘플링 경로](experiments/port-nov30/threeway/policies/dex_author.py) | 수정한 CPU 구현과 혼합 포트의 샘플 최대차 **1.49×10⁻⁶**. 누락된 최종층 가중치는 초기화. [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/dexvla.json) |
+| EdgeVLA | [공개 가중치를 확보하지 못해 초기화한 투영층](experiments/port-nov30/regression/edge_train.py) | 출력 오차 **2.03×10⁻⁶**. 저자 체크포인트의 정책 성공률은 미측정. [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/edgevla.json) |
+| SmolVLA | [행동 expert 선형층](experiments/port-nov30/threeway/policies/compare.py) · [전체 정책의 마스크 수정](experiments/port-nov30/threeway/policies/smol_full.py) | expert 층 출력 오차 **1.19×10⁻⁶**. [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/smolvla.json) |
+| DreamVLA | [CPU 백본과 NPU 확산 디코더 최종층](experiments/port-nov30/threeway/policies/dream_full.py) | 동일 입력으로 한 번 갱신한 뒤 최종층 가중치가 CPU와 일치. [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/dreamvla.json) |
+
+</details>
+
+<details>
+<summary><strong>오프라인 RL 3종</strong> · RL4VLA, VLA-RFT, RLinf-VLA</summary>
+
+세 방법은 같은 OpenVLA 특징과 기록된 행동 토큰 42개로 첫 갱신을 비교했습니다. 온라인 학습기의 의존성과 장치 초기화는 별도로 검사했습니다. [저자 손실 실행](experiments/port-nov30/threeway/rl/native_rl.py) · [온라인 학습 진입점 검사](experiments/port-nov30/threeway/rl/author_probe.py)
+
+| 모델 | 포팅 코드와 범위 | 갱신 직전 손실 · CPU / 포트 |
+|---|---|---|
+| RL4VLA | [오프라인 PPO actor·critic](experiments/port-nov30/threeway/rl/rl_resident.py) | **0.2479229 / 0.2479210**. [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/rl4vla.json) |
+| VLA-RFT | [오프라인 GRPO 행동층](experiments/port-nov30/threeway/rl/rl_resident.py) | **0 / −2.38×10⁻⁷**. 월드 모델을 포함한 학습은 미검증. [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/vla-rft.json) |
+| RLinf-VLA | [오프라인 GRPO 행동층](experiments/port-nov30/threeway/rl/rl_resident.py) | **0 / −2.38×10⁻⁷**. 원본 Ray 워커는 장치 탐지에서 중단. [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/rlinf-vla.json) |
+
+</details>
+
+[21종 CPU·원본 NPU·포트 비교표](reports/model-comparison.csv) · [모델별 원시 측정값](reports/model-metrics.csv) · [RDT2-FM·VLA-JEPA 코드와 출처](docs/changh95-ports.md)
+
+## 포팅 중 수정한 코드와 검증 결과
+
+| 관찰한 문제 | 코드에서 바꾼 부분 | 같은 조건으로 확인한 결과 |
+|---|---|---|
+| **ACT** · 첫 배치에서 NPU의 KL 손실이 무한대 | 20개 LayerNorm의 평균·분산을 FP32 쌍별 합산으로 계산하도록 순전파와 역전파를 교체. [구현](experiments/port-nov30/device-only-kernels/act_norm.py) · [같은 배치 대조](experiments/port-nov30/device-only-kernels/full.py) | 갱신 전 총손실이 NPU **∞ → 0.047992**, CPU **0.048999**. 별도 큐브 전달 rollout은 양쪽 모두 **0/1**. 전체 모델의 행렬 연산에는 TF32가 허용됐습니다. [측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/act.json) |
+| **Diffusion Policy · FlowPolicy** · 최종 Conv1d의 가중치 역전파 중단. 단일 스레드에서도 인덱스 버퍼 요청 132 B, 허용 64 B | 시간축의 1×1 합성곱을 선형 투영으로 바꾸고 가중치 기울기를 FP32 곱셈과 쌍별 합산으로 계산. [원본·포트 대조 코드](experiments/port-nov30/device-only-kernels/policy_compare.py) | 갱신 가중치의 CPU 대비 최대차는 PushT **3.73×10⁻⁹**, Hammer **0**. 같은 가중치의 rollout은 PushT 양쪽 **1/1**, Hammer 양쪽 **0/2**. [PushT 측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/diffusion-policy.json) · [Hammer 측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/flowpolicy.json) |
+| **MAPush** · 중간 정책의 FP32 학습 그래프에서 Huber·clamp의 FP64 비교 6개 발견 | Python 스칼라를 입력과 같은 자료형의 텐서 상수로 교체하고 컴파일된 그래프를 검사. [수정 전](experiments/fp32-nov29/mid/diagnostic/pilot_resident_ppo.py) · [수정 후](experiments/fp32-nov29/mid/resident_ppo.py) | 같은 PhysX 샘플 1,600개로 PPO·Adam을 10회 다시 실행. 각 장치에서 수정 전후 최종 가중치 텐서 **21/21**이 비트 단위로 일치. [실행 기록](experiments/fp32-nov29/mid/README.md) |
+| **SmolVLA** · 위치 인덱스를 만들 때 불리언 텐서에서 1을 빼며 원본 NPU 순전파 중단 | 마스크를 `int64`로 변환한 뒤 `cumsum`을 수행하도록 변경. [수정 코드](experiments/port-nov30/threeway/policies/smol_full.py) | 같은 두 카메라 입력에서 전체 정책 순전파와 최종층 SGD 1회 완료. 손실은 CPU **1.932294**, 수정 NPU **1.914286**. [측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/smolvla.json) |
+| **VLA-Adapter** · 같은 가중치에서 원본 CPU는 성공하고 FP32 NPU 포트는 실패 | NPU 포트와 동일한 곱셈·합산 순서를 CPU로 옮겨 대조군을 추가. [네 경로의 구현](experiments/port-nov30/threeway/heads/adapter_roll.py) | CPU 대조군도 NPU 포트와 **동일한 행동열**로 280스텝 실패. 원본 CPU는 128스텝, 원본층 NPU는 156스텝 성공. [행동 해시](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/vla-adapter.json) · [비교 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/native/adapter-threeway.mp4) |
+| **π₀** · 원본 전체 FP32 JAX 그래프가 `stablehlo.while` 변환에서 중단 | 최종 투영층을 분리하고 50스텝 입력을 64로 패딩. 손실 계산에서 패딩을 제외하고 NPU에서 기울기와 SGD를 계산. [최종층 구현](experiments/port-nov30/threeway/openpi/padded_readout.py) | 갱신된 최종층 가중치의 CPU 대비 최대차 **0**. 전체 그래프의 컴파일 오류는 남아 있습니다. [컴파일 기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/pi0-compiler.json) · [최종층 측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/pi0.json) |
+
+업스트림 파일을 직접 수정한 사례도 있습니다. **VLA-JEPA**에서는 Galaxy의 비전·언어·행동 커널이 사용할 코어 격자 폭을 최대 12로 제한했습니다. 패치 후 LIBERO 네 suite의 task 0은 CPU·NPU 모두 **4/4** 성공했고, task 1의 Goal 에피소드는 CPU 167스텝 성공, NPU 300스텝 실패였습니다. [변경 전후 diff](workspace/vla-jepa-rollout/npu/megakernel/grid-placement.patch) · [실행 스크립트](workspace/vla-jepa-rollout/npu/megakernel/start-galaxy.sh) · [에피소드별 결과](reports/changh95-comparison.json)
+
+[decPLM 보상 함수의 인자 전달 수정](patches/workspace/workspace/Decentralized-Pinch-Lift-Move/drail_extensions/drail_extensions/research_bikram/mdp/rewards.py.patch) · [RDT2 학습 코드 수정](patches/workspace/workspace/RDT2/train.py.patch) · [TT-Metal·TTML 패치](patches/workspace/state/rdt2/metal-runtime-36dc937) · [커널별 재현 실험](experiments/fp32-nov29/kernel-audit)
 
 ## 학습 후 rollout은 개선됐나
 
@@ -214,39 +268,14 @@ cd tenstorrent-robotics-workspace
 
 ## 실험 코드
 
-[Hugging Face 21종 결과표](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/viewer/policy_comparison/results) · [실험 텐서와 복원 예제](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results) · [포팅 연구 평가](https://blackhole-vla-training.dla6415.chatgpt.site/native-port#matrix)
+서버에서 사용한 [원본 학습·평가 스크립트](experiments)에는 당시 체크포인트 경로와 장치 번호가 들어 있습니다. 새 머신에서 시작할 때는 [재현 스크립트](scripts/reproduce.sh)와 [설치·실행 안내](docs/reproduce.md)를 사용하세요.
 
-<details>
-<summary>모델별 실행 코드와 포팅 자료</summary>
-
-| 실험 | 코드와 측정값 |
+| 찾는 자료 | 위치 |
 |---|---|
-| 원본 PyTorch·JAX와 NPU 포팅 대조 | [실험 코드](experiments/port-nov30/threeway) · [원 논문 코드의 실행 진입점](experiments/port-nov30/threeway/origin-checks) · [모델별 비교표](reports/model-comparison.csv) |
-| π₀·Octo rollout | [π₀ 폐루프 실행](experiments/port-nov30/threeway/openpi/closed_loop.py) · [Octo 폐루프 실행](experiments/port-nov30/threeway/policies/octo_closed_loop.py) |
-| OpenVLA-OFT·VLA-Adapter·MergeVLA 및 RL 학습 | [액션 헤드 대조](experiments/port-nov30/threeway/heads) · [정책 업데이트와 PPO](experiments/port-nov30/threeway/rl) |
-| ACT·Diffusion Policy·FlowPolicy | [장치 연산과 rollout 코드](experiments/port-nov30/device-only-kernels) · [정책별 학습과 실행](experiments/vla7) |
-| MAPush·decPLM | [MAPush Adam 대조 코드](experiments/marl-nov27/adam_control/fixed_adam.py) · [에포크별 측정값](reports/mapush-adam-epochs.csv) · [decPLM MuJoCo 포팅](workspace/workspace/Decentralized-Pinch-Lift-Move/decplm_mujoco) |
-| FP32 오차·커널·PCIe x8 지연시간 | [커널 실험](experiments/fp32-nov29/kernel-audit) · [지연시간 측정 코드](experiments/fp32-nov29/latency-x8) · [x8 측정 결과](reports/mapush-pcie-x8-latency.csv) |
-| RDT2·시뮬레이션 | [RDT2 Tenstorrent 구현](workspace/workspace/RDT2/tenstorrent) · [시뮬레이션 커널](workspace/workspace/tt_isaac/kernels) · [RDT2 수치 보고서](reports/rdt2-measurements.csv.gz) |
-| 수치 결과 복원 | [파일 하나를 내려받아 검증하는 코드](tools/public_results/read_result.py) · [결과 생성·검증에 사용한 코드](tools/public_results) |
-
-실험 스크립트에는 당시 연구 서버의 경로와 장치 설정이 들어 있습니다. 외부 모델과 시뮬레이터를 준비할 때는 [체크아웃 리비전](sources/repositories.tsv)과 [자료별 배포처](sources/download-sources.csv)를 사용하세요. 업스트림 코드에 적용한 수정은 [패치 목록](patches)에 있습니다.
-
-</details>
+| 원본 PyTorch·JAX 진입점, CPU·원본 NPU·직접 포트 대조 | [저자 코드 호출](experiments/port-nov30/threeway/origin-checks) · [실험 코드](experiments/port-nov30/threeway) · [웹 결과표](https://blackhole-vla-training.dla6415.chatgpt.site/native-port#matrix) |
+| MAPush Adam·decPLM 시뮬레이션·RDT2 | [Adam 대조 코드](experiments/marl-nov27/adam_control/fixed_adam.py) · [에포크별 측정값](reports/mapush-adam-epochs.csv) · [decPLM MuJoCo](workspace/workspace/Decentralized-Pinch-Lift-Move/decplm_mujoco) · [RDT2 구현](workspace/workspace/RDT2/tenstorrent) · [시뮬레이터 커널](workspace/workspace/tt_isaac/kernels) |
+| 직접 생성한 실험 텐서와 결과표 | [Hugging Face 결과 데이터셋](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results) · [21종 결과표](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/viewer/policy_comparison/results) · [텐서 한 개 복원 예제](tools/public_results/read_result.py) |
 
 ## 외부 자료 받기
 
-가중치·원본 시연·테스트 자산은 배포처에서 받을 수 있습니다. [SHA-256을 대조한 가중치와 데이터](sources/file-hash-matches.csv)에는 파일별 다운로드 주소가 있습니다. [외부 자산 경로 색인](sources/upstream-assets.tsv.gz)은 스냅샷의 파일 경로를 배포처의 고정 리비전에 연결합니다.
-
-<details>
-<summary>배포처와 SHA-256을 확인한 예제 자산</summary>
-
-| 예제 자산 | 확인한 원본 |
-|---|---|
-| de-Spk0_man.pt | [배포처에서 보기](https://github.com/microsoft/VibeVoice/blob/303b2833e01cff4578ec278bbfe536da54bd19fe/demo/voices/streaming_model/de-Spk0_man.pt) |
-| episode_floating_xarm_dex3.hdf5 | [배포처에서 보기](https://github.com/isaac-sim/IsaacSim/blob/87c95274f50836068b44eeb030bf62aa2108bdf8/source/extensions/isaacsim.replicator.teleop/isaacsim/replicator/teleop/tests/data/_episode_recorder/episode_floating_xarm_dex3.hdf5) |
-| frame_250.safetensors | [배포처에서 보기](https://github.com/huggingface/lerobot/blob/b9cb121cb7d4e3e26ec5c906d08dda68d151ba52/tests/artifacts/datasets/lerobot/aloha_sim_insertion_human/frame_250.safetensors) |
-
-세 파일은 원본 바이트 또는 Git LFS의 SHA-256으로 대조했습니다. [검증한 해시](sources/backup-examples.tsv)
-
-</details>
+실험에 사용한 원본 가중치, 시연 데이터, 시뮬레이터 자산은 각 배포처에서 받을 수 있습니다. [업스트림 저장소와 커밋](sources/repositories.tsv) · [자료별 다운로드 주소](sources/download-sources.csv) · [SHA-256으로 확인한 파일](sources/file-hash-matches.csv) · [원래 경로와 리비전 색인](sources/upstream-assets.tsv.gz)
