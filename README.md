@@ -10,6 +10,82 @@ Tenstorrent Blackhole에서 로보틱스 정책 21종의 원본 PyTorch·JAX 실
 | 텐서와 학습 결과 | [공개 데이터셋과 복원 예제](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results) |
 | 외부 가중치와 데이터 | [배포처와 접근 조건](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/sources/download-sources.csv) · [파일별 다운로드와 SHA-256](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/sources/file-hash-matches.csv) |
 
+## Rollout 영상
+
+**Diffusion Policy · PushT, 시드 42.** 왼쪽은 원본 CPU 정책, 오른쪽은 마지막 Conv1d를 FP32로 포팅한 NPU 정책입니다. 같은 가중치에서 두 경로 모두 199스텝에 성공했습니다. 물리 시뮬레이션은 CPU에서 실행했습니다.
+
+https://github.com/user-attachments/assets/44eb2a6b-96ea-4a2b-98ad-ed6666d6a40e
+
+<details>
+<summary>π₀ · LIBERO Object · 5개</summary>
+
+**CPU 학습·CPU 평가, 166스텝 성공**
+
+https://github.com/user-attachments/assets/8da4413a-2450-4e83-9483-61ca3006a290
+
+**원본 프레임워크 NPU 최종층 평가, 138스텝 성공**
+
+https://github.com/user-attachments/assets/92506ec0-b7a0-48fb-a5b4-5c1e63930db2
+
+**별도 포팅한 NPU 최종층 평가, 166스텝 성공**
+
+https://github.com/user-attachments/assets/2de60787-cc39-4b07-8ffd-130068f0f83e
+
+**원본 프레임워크 NPU에서 최종층 갱신 후 CPU 평가, 156스텝 성공**
+
+https://github.com/user-attachments/assets/e60ae75e-9fc5-4c92-ab17-65ea10c81fe3
+
+**별도 포팅한 NPU 최종층 갱신 후 CPU 평가, 166스텝 성공**
+
+https://github.com/user-attachments/assets/28b62fc8-a7f9-4555-b37f-66f7690a57b5
+
+</details>
+
+<details>
+<summary>Octo · LIBERO Object · 2개</summary>
+
+**CPU 정책, 280스텝 제한 도달**
+
+https://github.com/user-attachments/assets/8245186b-bcb1-4223-9dc8-4e6c2c5927ca
+
+**NPU ScoreActor 부분 포팅, 280스텝 제한 도달**
+
+https://github.com/user-attachments/assets/a2f295d8-8413-45e0-92ce-48ea5b696a47
+
+</details>
+
+<details>
+<summary>ACT · ALOHA Transfer Cube · 3개</summary>
+
+**배포 가중치 · 원본 CPU와 NPU 포팅 모두 300스텝에서 실패**
+
+https://github.com/user-attachments/assets/db447105-5286-4f29-8784-c5528f3ec9d8
+
+**CPU 학습 가중치 · 원본 CPU와 NPU 포팅 모두 300스텝에서 실패**
+
+https://github.com/user-attachments/assets/e84a455c-2899-48a6-a6d9-c6a46a121d02
+
+**NPU 학습 가중치 · 원본 CPU와 NPU 포팅 모두 300스텝에서 실패**
+
+https://github.com/user-attachments/assets/ca5e67c2-b90a-4727-8295-1aac99687343
+
+</details>
+
+<details>
+<summary>FlowPolicy · Adroit Hammer · 2개</summary>
+
+**시드 42 · 원본 CPU와 포팅 정책 모두 200스텝에서 실패**
+
+https://github.com/user-attachments/assets/36dbd23a-ee67-446f-9946-2f3f8c24df10
+
+**시드 43 · 원본 CPU와 포팅 정책 모두 200스텝에서 실패**
+
+https://github.com/user-attachments/assets/4a70940a-ad2c-440e-9419-6305dfb70e9c
+
+</details>
+
+각 영상은 특정 초기 상태에서 녹화한 한 회차입니다. [프레임 수·실험 조건·파일 해시](reports/rollout-videos.csv)
+
 ## 실험 코드
 
 | 실험 | 코드와 측정값 |
