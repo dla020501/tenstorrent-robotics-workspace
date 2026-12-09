@@ -8,18 +8,29 @@
 
 **PushT는 두 장치에서 모두 성공했고, VLA-Adapter는 NPU 최종층 구현에 따라 성공과 실패가 갈렸습니다.** 아래 각 행은 가중치와 초기 상태를 고정하고 정책을 평가할 장치나 구현만 바꾼 결과입니다. 물리 시뮬레이션은 CPU에서 실행했습니다.
 
-| 정책 · 평가 조건 | CPU 평가 | Blackhole 평가 |
+| 정책 · 조건 | CPU 평가 | NPU 평가 |
 |---|---:|---:|
-| **MAPush** · CPU 학습 중간 정책, 초기 상태 300개 | **169/300** (56.3%) | **159/300** (53.0%) |
-| **VLA-Adapter** · Object-Pro, 96회 학습 후 최종층 · [세 경로 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/native/adapter-threeway.mp4) | **1/1** · 128스텝 | 원본층 **1/1** · 156스텝<br>FP32 포트 **0/1** · 280스텝 |
-| **decPLM** · 같은 CPU 학습 정책, PhysX 시드 3개 | **1/3** | **0/3** |
-| **Diffusion Policy** · PushT, 최종 Conv1d, 시드 42 | **1/1** · 199스텝 | **1/1** · 199스텝 |
-| **π₀** · LIBERO Object, JAX 정책의 최종 투영층 | **1/1** · 166스텝 | 원본층 **1/1** · 138스텝<br>FP32 포트 **1/1** · 166스텝 |
-| **Octo-Small** · LIBERO Object, 확산 헤드, 초기 상태 0 | **0/1** · 280스텝 | **0/1** · 280스텝 |
-| **ACT** · ALOHA 큐브 전달, 배포 가중치, 시드 42 | **0/1** · 최고 보상 2 | **0/1** · 최고 보상 2 |
-| **FlowPolicy** · Adroit Hammer, 시드 42·43 | **0/2** · 각 200스텝 | **0/2** · 각 200스텝 |
+| **MAPush** · 중간 정책 | **169/300** (56.3%) | **159/300** (53.0%) |
+| **VLA-Adapter** · 96회 학습 | **1/1** (128) | 원본층 **1/1** (156)<br>포트 **0/1** (280) |
+| **decPLM** · 들기·이동 | **1/3** | **0/3** |
+| **Diffusion Policy** · PushT | **1/1** (199) | **1/1** (199) |
+| **π₀** · LIBERO | **1/1** (166) | 원본층 **1/1** (138)<br>포트 **1/1** (166) |
+| **Octo-Small** · LIBERO | **0/1** (280) | **0/1** (280) |
+| **ACT** · 큐브 전달 | **0/1** (300) | **0/1** (300) |
+| **FlowPolicy** · Hammer | **0/2** (각 200) | **0/2** (각 200) |
 
-VLA-Adapter에서는 FP32 포트와 같은 순서로 합산한 **CPU 대조군도 280스텝에 실패**했고, 적용한 행동열까지 포트와 일치했습니다. decPLM은 상자를 들어 올린 뒤 수평으로 10 cm 이상 옮기는 자체 기준으로 채점했습니다. [VLA-Adapter 네 경로의 행동 기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/vla-adapter.json) · [에피소드별 측정값](reports/reproduction-checks.json) · [영상별 실험 조건](reports/rollout-videos.csv)
+괄호 안의 정수는 종료 스텝입니다. VLA-Adapter는 NPU 포트와 같은 순서로 합산한 **CPU 대조군도 280스텝에 실패**했고, 적용한 행동열이 포트와 일치했습니다. [세 경로 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/native/adapter-threeway.mp4) · [네 경로의 측정값](https://blackhole-vla-training.dla6415.chatgpt.site/data/native/vla-adapter.json)
+
+<details>
+<summary>표에 사용한 가중치·시드·NPU 포팅 범위</summary>
+
+- **MAPush·decPLM**은 CPU에서 학습한 같은 가중치로 평가했습니다. MAPush는 같은 초기 상태 300개, decPLM은 PhysX 시드 3개입니다. decPLM은 상자를 들어 올린 뒤 수평으로 10 cm 이상 옮기는 자체 기준을 사용했습니다.
+- **VLA-Adapter·π₀**는 각각 Object-Pro 행동 헤드와 openpi JAX 정책의 최종 투영층만 바꿨습니다. ‘원본층’은 원래 프레임워크 연산을 NPU로 보낸 경로, ‘포트’는 직접 작성한 FP32 연산입니다. **Octo**는 LIBERO Object 초기 상태 0에서 확산 헤드를 NPU로 옮겼습니다.
+- **PushT**는 시드 42에서 최종 Conv1d를 포팅했고 양쪽 최고 보상은 1.0입니다. **ACT**는 시드 42의 ALOHA Transfer Cube에서 배포 가중치를 사용했고 양쪽 최고 보상은 2.0입니다. **FlowPolicy**는 Adroit Hammer 시드 42·43에서 평가했습니다.
+
+[에피소드별 측정값](reports/reproduction-checks.json) · [영상별 실험 조건](reports/rollout-videos.csv)
+
+</details>
 
 ## 학습 후 rollout은 개선됐나
 
