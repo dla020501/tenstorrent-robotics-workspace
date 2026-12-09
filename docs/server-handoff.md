@@ -45,6 +45,23 @@ python3 scripts/restore_jepa_checkpoint.py jepa-base state-encoder-npu.zip resto
 
 깨끗한 기준 커밋 체크아웃에서 `git apply --check /path/to/file.patch`로 먼저 확인하고 `git apply /path/to/file.patch`로 적용할 수 있습니다. RDT2의 작업 기록에는 다음 업스트림 커밋으로 옮기는 과정에서 발생한 충돌도 남아 있습니다.
 
+### 설치한 Tenstorrent 런타임 식별하기
+
+| 서버에서 확인한 대상 | 버전과 확인 근거 |
+|---|---|
+| Forge 환경의 PJRT 플러그인 | 설치 패키지는 `pjrt-plugin-tt 1.4.0`입니다. 공식 [tt-xla 릴리스 태그 1.4.0의 커밋](https://github.com/tenstorrent/tt-xla/tree/941a6b866a9284cadd4b33e3c4b0dc973b3e8ba5)과 설치 파일의 지문을 함께 기록합니다. |
+| Forge 환경의 PyTorch/XLA | `torch-xla 2.9.0+git56f8e61`. 설치본의 `torch_xla/version.py`가 기록한 XLA 커밋은 `56f8e61f32e1218b167ab08ab4015e2baaadf3b1`입니다. |
+| Metal 환경의 TTNN | 설치 패키지는 `ttnn 0.79.0`입니다. [tt-metal 릴리스 태그 v0.79.0의 커밋](https://github.com/tenstorrent/tt-metal/tree/de546d3b146758714d900f11b218c8f9c805f410)과 위 표의 실험별 패치 기준 커밋은 서로 다른 기록입니다. |
+| 서버 정리 시점의 tt-xla 소스 | 로컬 체크아웃은 [b09e8130](https://github.com/tenstorrent/tt-xla/tree/b09e8130c280a8f66aa4fe40fa0f6e734c2bbc72)입니다. 설치된 PJRT 플러그인의 정확한 빌드 커밋은 별도로 확인되지 않았습니다. |
+
+다른 머신에서 Forge 환경을 맞출 때는 아래 SHA-256으로 설치 파일을 직접 대조할 수 있습니다. 세 파일 모두 서버에서 계산한 값이 설치 패키지의 `RECORD`와 일치했습니다. 파일 경로는 Python의 `site-packages` 기준입니다. [가상환경별 전체 패키지 목록](../reports/server-environment.json)
+
+| PJRT 플러그인 설치 파일 | SHA-256 |
+|---|---|
+| `pjrt_plugin_tt/pjrt_plugin_tt.so` | `592ce4dd0232518fde86006d647c8b1c5ea2123add32c3eedab1d10d2d69189e` |
+| `pjrt_plugin_tt/lib64/libTTMLIRCompiler.so` | `8bafb0f018bb33c79c0b92d691ffa33a9e64d344555d6f4c890fd1a599c4cb69` |
+| `pjrt_plugin_tt/lib64/libtt_metal.so` | `7b7e42b9b33f320a4761db8546780b40a005ea63212ff9bd5711b4c8efc9b564` |
+
 ### 실험 중 남긴 원본 기록
 
 - RDT2의 Qwen 14층에서 동일 입력의 CPU·NPU V 출력 최대 절대차는 0.37109375였습니다. 당시 작성한 한국어 문제 보고서와 옮긴 디렉터리에서 노트북을 실행한 검증 결과를 보관했습니다. [원본 보고서](../reports/rdt2-qwen-review/ISSUE_REPORT_ko.txt) · [노트북 검증 JSON](../reports/rdt2-qwen-review/PORTABLE_VALIDATION.json) · [경로 수정 diff](../reports/rdt2-qwen-review/PORTABILITY_CHANGES.patch)
