@@ -1,0 +1,530 @@
+diff --git a/models/demos/qwen25_vl/tt/model.py b/models/demos/qwen25_vl/tt/model.py
+index 6f074410..9d2fd0ed 100644
+--- a/models/demos/qwen25_vl/tt/model.py
++++ b/models/demos/qwen25_vl/tt/model.py
+@@ -112,6 +112,33 @@ class VisionTransformer(LightweightModule):
+         )
+         return x
+ 
++    def prepare_pixel_input(self, pixel_values, window_index, patch_weight, seq_len):
++        """Reorder raw pixels on host, then execute the learned projection on device."""
++        patches, width = pixel_values.shape
++        spatial_merge_unit = self.args.hf_config.vision_config.spatial_merge_size**2
++        pixels = pixel_values.reshape(patches // spatial_merge_unit, spatial_merge_unit, width)
++        pixels = pixels[window_index].reshape(patches, width)
++        pixels = torch.nn.functional.pad(pixels, (0, 0, 0, seq_len - patches)).unsqueeze(0)
++        native_pixels = self.args.prepare_residual_tensor_prefill(pixels, force_replicated=False)
++        config = ttnn.WormholeComputeKernelConfig(
++            math_fidelity=ttnn.MathFidelity.HiFi4,
++            math_approx_mode=False,
++            fp32_dest_acc_en=True,
++            packer_l1_acc=True,
++        )
++        grid = self.args.mesh_device.compute_with_storage_grid_size()
++        output = ttnn.linear(
++            native_pixels,
++            patch_weight,
++            transpose_b=True,
++            dtype=ttnn.bfloat16,
++            memory_config=ttnn.DRAM_MEMORY_CONFIG,
++            compute_kernel_config=config,
++            core_grid=ttnn.CoreGrid(x=grid.x, y=grid.y),
++        )
++        ttnn.deallocate(native_pixels)
++        return output
++
+     def forward(
+         self,
+         x,
+@@ -192,6 +219,14 @@ class DropInVisionTransformer(torch.nn.Module):
+             weight_cache_path=model_args.weight_cache_path(dtype),
+             dtype=dtype,
+         )
++        self.patch_weight = ttnn.from_torch(
++            reference_model.patch_embed.proj.weight.detach().reshape(self.tt_model.args.vision_dim, -1),
++            dtype=ttnn.bfloat16,
++            layout=ttnn.TILE_LAYOUT,
++            device=model_args.mesh_device,
++            memory_config=ttnn.DRAM_MEMORY_CONFIG,
++            mesh_mapper=ttnn.ReplicateTensorToMesh(model_args.mesh_device),
++        )
+ 
+     @property
+     def dtype(self):
+@@ -240,9 +275,6 @@ class DropInVisionTransformer(torch.nn.Module):
+                 patch_size=self.model_args.hf_config.vision_config.patch_size,
+             )
+ 
+-            # 3. Use reference model's patch embedding
+-            patch_input = self.reference_model.patch_embed(pixel_values)
+-
+             # 4. Prepare rotational embeddings (cos, sin) -> pad -> convert to TT tensors
+             cos_orig, sin_orig = position_embeddings
+             cos_orig, sin_orig = convert_rope_style_hf_to_meta(cos_orig, sin_orig)
+@@ -279,7 +311,7 @@ class DropInVisionTransformer(torch.nn.Module):
+             rot_mats = [cos, sin]
+ 
+             # 5. Prepare input tensor for the TT model using window_index
+-            tt_input = self.tt_model.prepare_input(patch_input, window_index, seq_len)
++            tt_input = self.tt_model.prepare_pixel_input(pixel_values, window_index, self.patch_weight, seq_len)
+ 
+             # --- TT Model Execution ---
+             tt_out = self.tt_model(
+diff --git a/tt-train/sources/ttml/autograd/callback.cpp b/tt-train/sources/ttml/autograd/callback.cpp
+index 4bc42a3b..d2248ff5 100644
+--- a/tt-train/sources/ttml/autograd/callback.cpp
++++ b/tt-train/sources/ttml/autograd/callback.cpp
+@@ -13,7 +13,7 @@
+ namespace ttml::autograd {
+ 
+ TensorPtr autograd_callback(const TensorPtr& input, std::function<void()> callback) {
+-    auto out = create_tensor(input->get_value(), /* requires_grad */ false);
++    auto out = create_tensor(input->get_value(PreferredPrecision::NATIVE), /* requires_grad */ false);
+ 
+     GradFunction grad = [input, out, callback = std::move(callback)]() {
+         callback();
+diff --git a/tt-train/sources/ttml/autograd/tensor.cpp b/tt-train/sources/ttml/autograd/tensor.cpp
+index cf4c177d..ef7fbec8 100644
+--- a/tt-train/sources/ttml/autograd/tensor.cpp
++++ b/tt-train/sources/ttml/autograd/tensor.cpp
+@@ -59,7 +59,13 @@ void Tensor::add_grad(const ttnn::Tensor& grad) {
+     // It is important to not use inline addition here
+     // m_grad might share memory with other tensors
+     constexpr ttsl::Span<const ttnn::operations::unary::EltwiseUnaryWithParam> none{};
+-    m_grad = ttnn::add(m_grad, grad, std::nullopt, std::nullopt, std::nullopt, none, none, none);
++    // BF16 training gradients need round-to-nearest-even. The default FPU
++    // fast path can bias repeated accumulation across shared conditions.
++    const std::optional<bool> accurate_bf16 =
++        m_grad.dtype() == ttnn::DataType::BFLOAT16 && grad.dtype() == ttnn::DataType::BFLOAT16
++            ? std::optional<bool>{false}
++            : std::nullopt;
++    m_grad = ttnn::add(m_grad, grad, std::nullopt, std::nullopt, std::nullopt, none, none, none, accurate_bf16);
+ }
+ 
+ void Tensor::backward(bool retain_graph) {
+diff --git a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/cross_entropy_bw_program_factory.cpp b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/cross_entropy_bw_program_factory.cpp
+index 784a9d57..e1193cdf 100644
+--- a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/cross_entropy_bw_program_factory.cpp
++++ b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/cross_entropy_bw_program_factory.cpp
+@@ -40,7 +40,7 @@ constexpr auto kMaxValueBeforeReductionCbIndex = tt::CBIndex::c_5;
+ constexpr auto kMaxValueAfterReductionCbIndex = tt::CBIndex::c_6;
+ constexpr auto kExpSumBeforeReductionCbIndex = tt::CBIndex::c_7;
+ constexpr auto KExpSumAfterReductionCbIndex = tt::CBIndex::c_8;
+-constexpr auto kMatMulCbIndex = tt::CBIndex::c_9;
++constexpr auto kPreciseOutputCbIndex = tt::CBIndex::c_9;
+ constexpr auto kOutputCbIndex = tt::CBIndex::c_10;
+ 
+ constexpr uint32_t kNumTargetIndexesTiles = 2U;
+@@ -179,8 +179,9 @@ CrossEntropyBackwardProgramFactory::cached_program_t CrossEntropyBackwardProgram
+         device->l1_size_per_core() - device->allocator()->get_base_allocator_addr(tt::tt_metal::HalMemType::L1);
+ 
+     const uint64_t masks_memory = 2U * kNumMaskTiles * bfloat16_single_tile_size_bytes;
+-    const uint64_t scalers_memory = (2U * kNumScalerTiles) * bfloat16_single_tile_size_bytes;  // scaler and matmul
+-    const uint64_t output_memory = twice_block_size * bfloat16_single_tile_size_bytes;
++    const uint64_t scalers_memory = kNumScalerTiles * bfloat16_single_tile_size_bytes;
++    const uint64_t output_memory =
++        twice_block_size * (bfloat16_single_tile_size_bytes + float32_single_tile_size_bytes);
+     const uint64_t max_value_memory =
+         (kNumMaxValueAfterReductionTiles + kMaxValueBeforeReductionTiles) * bfloat16_single_tile_size_bytes;
+     const uint64_t exp_sum_memory =
+@@ -249,8 +250,10 @@ CrossEntropyBackwardProgramFactory::cached_program_t CrossEntropyBackwardProgram
+         float32_single_tile_size_bytes,
+         kNumExpSumAfterReductionTiles);
+ 
+-    [[maybe_unused]] auto cb_mat_mul_reduce = create_circular_buffer(
+-        program, all_cores, kMatMulCbIndex, data_format, bfloat16_single_tile_size_bytes, kNumScalerTiles);
++    // Preserve target probabilities until the writer subtracts the one-hot
++    // contribution. BF16 rounding before that subtraction changes its VJP.
++    [[maybe_unused]] auto cb_precise_output = create_circular_buffer(
++        program, all_cores, kPreciseOutputCbIndex, precise_data_format, float32_single_tile_size_bytes, num_output_tiles);
+ 
+     [[maybe_unused]] auto cb_output = create_circular_buffer(
+         program, all_cores, kOutputCbIndex, data_format, bfloat16_single_tile_size_bytes, num_output_tiles);
+@@ -321,8 +324,20 @@ CrossEntropyBackwardProgramFactory::cached_program_t CrossEntropyBackwardProgram
+         Wt,                         // num_inner / TILE_W
+         scaler_bits};
+ 
+-    kernels.compute_group_1 = create_compute_kernel(
+-        program, core_group_1, compute_group_1_args, defines, kComputeKernelPath, /*fp32_dest_acc_en=*/true);
++    auto compute_config = tt::tt_metal::ComputeConfig{
++        .math_fidelity = tt::tt_metal::MathFidelity::HiFi4,
++        .fp32_dest_acc_en = true,
++        .unpack_to_dest_mode = std::vector<tt::tt_metal::UnpackToDestMode>(
++            64, tt::tt_metal::UnpackToDestMode::Default),
++        .math_approx_mode = false,
++        .compile_args = compute_group_1_args,
++        .defines = defines};
++    // Only the SFPU consumers of the FP32 denominator/inverse bypass TF32.
++    compute_config.unpack_to_dest_mode[kExpSumBeforeReductionCbIndex] =
++        tt::tt_metal::UnpackToDestMode::UnpackToDestFp32;
++    compute_config.unpack_to_dest_mode[KExpSumAfterReductionCbIndex] =
++        tt::tt_metal::UnpackToDestMode::UnpackToDestFp32;
++    kernels.compute_group_1 = tt::tt_metal::CreateKernel(program, kComputeKernelPath, core_group_1, compute_config);
+ 
+     // Group 2 (if present) compile-time arguments
+     std::vector<uint32_t> compute_group_2_args = {
+@@ -331,8 +346,8 @@ CrossEntropyBackwardProgramFactory::cached_program_t CrossEntropyBackwardProgram
+         Wt,                         // num_inner / TILE_W
+         scaler_bits};
+ 
+-    kernels.compute_group_2 = create_compute_kernel(
+-        program, core_group_2, compute_group_2_args, defines, kComputeKernelPath, /*fp32_dest_acc_en=*/true);
++    compute_config.compile_args = compute_group_2_args;
++    kernels.compute_group_2 = tt::tt_metal::CreateKernel(program, kComputeKernelPath, core_group_2, compute_config);
+ 
+     // -------------------------------------------------------------------------
+     // 5) Assign runtime args for each core
+diff --git a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/compute/cross_entropy_bw_kernel.cpp b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/compute/cross_entropy_bw_kernel.cpp
+index 5a9501a7..b9b0dc3d 100644
+--- a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/compute/cross_entropy_bw_kernel.cpp
++++ b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/compute/cross_entropy_bw_kernel.cpp
+@@ -44,7 +44,7 @@ constexpr auto cb_max_value_before_reduction = tt::CBIndex::c_5;
+ constexpr auto cb_max_value_after_reduction = tt::CBIndex::c_6;
+ constexpr auto cb_exp_sum_before_reduction = tt::CBIndex::c_7;
+ constexpr auto cb_exp_sum_after_reduction = tt::CBIndex::c_8;
+-constexpr auto cb_mat_mul_reduce = tt::CBIndex::c_9;
++constexpr auto cb_precise_output = tt::CBIndex::c_9;
+ constexpr auto cb_output = tt::CBIndex::c_10;
+ 
+ constexpr uint32_t onetile = 1U;
+@@ -227,8 +227,8 @@ void calculate_sum_exp_x() {
+         // exp via the shared SDPA path: on Blackhole this dispatches to the hand-scheduled
+         // TTI exp (~3x cheaper on the SFPU than the generic accurate exp_tile at bf16
+         // output precision); on Wormhole it falls back to the same accurate sfpi exp.
+-        sdpa_exp_tile_init();
+-        sdpa_exp_tile(working_register);  // calculate exp for each tile in tile register
++        exp_tile_init<false>();
++        exp_tile<false>(working_register);  // calculate exp for each tile in tile register
+ 
+         if constexpr (do_mask_w) {
+             if (col + 1 == Wt) {
+@@ -291,8 +291,8 @@ void calculate_sum_exp_x() {
+             sub_binary_tile(
+                 working_register, max_value_register, working_register);  // subtract max value from each tile
+ 
+-            sdpa_exp_tile_init();
+-            sdpa_exp_tile(working_register);  // calculate exp for each tile in tile register
++            exp_tile_init<false>();
++            exp_tile<false>(working_register);  // calculate exp for each tile in tile register
+ 
+             if constexpr (do_mask_w) {
+                 if (col + 1 == Wt) {
+@@ -332,29 +332,16 @@ void reduce_sum_exp_x() {
+     cb_wait_front(cb_exp_sum_before_reduction, onetile);
+     cb_reserve_back(cb_exp_sum_after_reduction, onetile);
+ 
+-    // use only for testing
+-    cb_wait_front(cb_mat_mul_reduce, onetile);
+-
+     tile_regs_acquire();
+     const uint32_t reduction_register = 0;
+ 
+-    // reconfig_data_format(cb_exp_sum_before_reduction, cb_reduction_scaler);
+-    // reduce_init<PoolType::SUM, ReduceDim::REDUCE_ROW>(
+-    //     cb_exp_sum_before_reduction, cb_reduction_scaler, cb_exp_sum_after_reduction);
+-    // reduce_tile<PoolType::SUM, ReduceDim::REDUCE_ROW>(
+-    //     cb_exp_sum_before_reduction,
+-    //     cb_reduction_scaler,
+-    //     /* tile_idx */ 0,
+-    //     /* tile_idx */ 0,
+-    //     /* reduction_register */ reduction_register);
+-    // reduce_uninit();
+-
+-    // We used matmul_tiles instead of reduce_tile, because reduce_tile causes a loss of precision. The same issue has
+-    // been observed in moreh’s ops.
+-    reconfig_data_format(cb_mat_mul_reduce, cb_exp_sum_before_reduction);
+-    matmul_init(cb_exp_sum_before_reduction, cb_mat_mul_reduce, 0);
+-    matmul_tiles(
+-        cb_exp_sum_before_reduction, cb_mat_mul_reduce, /* tile_idx */ 0, /* tile_idx */ 0, reduction_register);
++    // Keep the denominator in FP32. An FPU matmul reduction reads FP32
++    // operands through TF32; copy to DST and reduce with SFPU instead.
++    reconfig_data_format_srca(cb_exp_sum_before_reduction);
++    copy_init(cb_exp_sum_before_reduction);
++    copy_tile(cb_exp_sum_before_reduction, 0, reduction_register);
++    sfpu_reduce_init<PoolType::SUM, DataFormat::Float32, true>();
++    sfpu_reduce<PoolType::SUM, DataFormat::Float32, ReduceDim::REDUCE_ROW, true>(reduction_register);
+ 
+     recip_tile_init();
+     recip_tile(reduction_register);  // DST[0] = 1/sum(exp(x))
+@@ -396,6 +383,7 @@ void kernel_main() {
+             cb_wait_front(cb_input, block_size);
+ #endif
+             cb_reserve_back(cb_output, block_size);
++            cb_reserve_back(cb_precise_output, block_size);
+ 
+             tile_regs_acquire();
+             reconfig_data_format(cb_exp_sum_after_reduction, cb_exp_sum_after_reduction);
+@@ -421,8 +409,8 @@ void kernel_main() {
+                     /* tile_idx */ 0,
+                     /* register idx */ block_idx);
+ 
+-                sdpa_exp_tile_init();
+-                sdpa_exp_tile(block_idx);  // calculate exp for each tile in tile register
++                exp_tile_init<false>();
++                exp_tile<false>(block_idx);  // calculate exp for each tile in tile register
+ 
+                 mul_binary_tile_init();
+                 mul_binary_tile(block_idx, sum_exp_register, block_idx);  // multiply by scaler
+@@ -451,11 +439,16 @@ void kernel_main() {
+             tile_regs_commit();
+ 
+             tile_regs_wait();
++            pack_reconfig_data_format(cb_precise_output);
++            for (uint32_t block_idx = 0; block_idx < block_size; ++block_idx) {
++                pack_tile(block_idx, cb_precise_output);
++            }
+             pack_reconfig_data_format(cb_output);
+             for (uint32_t block_idx = 0; block_idx < block_size; ++block_idx) {
+                 pack_tile(block_idx, cb_output);
+             }
+             tile_regs_release();
++            cb_push_back(cb_precise_output, block_size);
+             cb_push_back(cb_output, block_size);
+ 
+ #ifndef EVERYTHING_FITS_IN_L1
+diff --git a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/reader_cross_entropy_bw_interleaved_start_id.cpp b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/reader_cross_entropy_bw_interleaved_start_id.cpp
+index 47fa2f5e..a3d40b45 100644
+--- a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/reader_cross_entropy_bw_interleaved_start_id.cpp
++++ b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/reader_cross_entropy_bw_interleaved_start_id.cpp
+@@ -24,7 +24,6 @@ void kernel_main() {
+     constexpr uint32_t cb_mask_idx = tt::CBIndex::c_2;
+     constexpr uint32_t cb_max_mask_idx = tt::CBIndex::c_3;
+     constexpr uint32_t cb_reduction_scaler_idx = tt::CBIndex::c_4;  // used for reduction
+-    constexpr uint32_t cb_matmul_reduce = tt::CBIndex::c_9;
+ 
+     constexpr uint32_t block_size = get_compile_time_arg_val(0);
+     constexpr uint32_t Wt = get_compile_time_arg_val(1);
+@@ -52,7 +51,6 @@ void kernel_main() {
+ 
+     generate_tile_with_bfloat16_value(
+         cb_reduction_scaler_idx, one);                  // generate tile with bfloat16 value 1.0 for reduction scaler
+-    generate_matmul_row_reduce_tile(cb_matmul_reduce);  // generate tile for matmul row reduce
+ 
+     const uint32_t tile_bytes = get_tile_size(cb_input_idx);
+     constexpr auto input_args = TensorAccessorArgs<6>();
+diff --git a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/writer_cross_entropy_bw_interleaved_start_id.cpp b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/writer_cross_entropy_bw_interleaved_start_id.cpp
+index 1ee8d6d4..fca769cd 100644
+--- a/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/writer_cross_entropy_bw_interleaved_start_id.cpp
++++ b/tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/writer_cross_entropy_bw_interleaved_start_id.cpp
+@@ -18,6 +18,7 @@ void kernel_main() {
+ 
+     constexpr uint32_t cb_target_idx = tt::CBIndex::c_1;
+     constexpr uint32_t cb_output_idx = tt::CBIndex::c_10;
++    constexpr uint32_t cb_precise_output_idx = tt::CBIndex::c_9;
+ 
+     constexpr uint32_t block_size = get_compile_time_arg_val(0);
+     constexpr uint32_t Wt = get_compile_time_arg_val(1);  // number of tiles in inner dimension
+@@ -55,9 +56,11 @@ void kernel_main() {
+ 
+         for (uint32_t c = 0, idx = r * Wt; c < Wt; c += block_size) {
+             cb_wait_front(cb_output_idx, block_size);
++            cb_wait_front(cb_precise_output_idx, block_size);
+             uint32_t l1_read_addr = get_read_ptr(cb_output_idx);
+ 
+             auto write_output_l1_ptr = reinterpret_cast<uint16_t *>(l1_read_addr);
++            auto precise_output_l1_ptr = reinterpret_cast<uint32_t *>(get_read_ptr(cb_precise_output_idx));
+ 
+             while (target_indices_idx < TILE_HEIGHT) {
+                 uint32_t h = indices[target_indices_idx];
+@@ -76,13 +79,19 @@ void kernel_main() {
+                 uint32_t index_inside_tile =
+                     (TILE_WIDTH * TILE_HEIGHT * local_tile_idx) + get_tilized_idx(h, target_value);
+ 
+-                float value = bfloat16_to_float(write_output_l1_ptr[index_inside_tile]);
++                float value = uint32_to_float(precise_output_l1_ptr[index_inside_tile]);
+                 value -= scaler;
+-                write_output_l1_ptr[index_inside_tile] = float_to_bfloat16(value);
++                // One round-to-nearest-even conversion, after FP32 target
++                // correction. float_to_bfloat16() truncates instead.
++                uint32_t bits;
++                std::memcpy(&bits, &value, sizeof(bits));
++                bits += 0x7FFFU + ((bits >> 16U) & 1U);
++                write_output_l1_ptr[index_inside_tile] = static_cast<uint16_t>(bits >> 16U);
+                 ++target_indices_idx;
+             }
+ 
+             write_tiles_by_row(cb_output_idx, output_addr_generator, idx, block_size, tile_bytes, block_size);
++            cb_pop_front(cb_precise_output_idx, block_size);
+             idx += block_size;
+         }
+ 
+diff --git a/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_device_operation.cpp b/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_device_operation.cpp
+index 045ca9aa..9e5b6e6a 100644
+--- a/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_device_operation.cpp
++++ b/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_device_operation.cpp
+@@ -96,8 +96,11 @@ void AdamWDeviceOperation::validate_on_program_cache_miss(
+ 
+     // Validate all tensors
+     check_tensor(param, "Parameter", tt::tt_metal::Layout::TILE, param_dtype);
+-    // Gradient is always bf16
+-    check_tensor(grad, "Gradient", tt::tt_metal::Layout::TILE, tt::tt_metal::DataType::BFLOAT16);
++    TT_FATAL(
++        grad.dtype() == tt::tt_metal::DataType::BFLOAT16 ||
++            (!is_half_precision && grad.dtype() == tt::tt_metal::DataType::FLOAT32),
++        "Gradient must be BFLOAT16, or FLOAT32 with FLOAT32 parameters");
++    check_tensor(grad, "Gradient", tt::tt_metal::Layout::TILE, grad.dtype());
+     // Optimizer states must match param dtype
+     check_tensor(exp_avg, "Exponential Average Buffer", tt::tt_metal::Layout::TILE, param_dtype);
+     check_tensor(exp_avg_sq, "Exponential Average Squared Buffer", tt::tt_metal::Layout::TILE, param_dtype);
+@@ -131,7 +134,8 @@ ttsl::hash::hash_t AdamWDeviceOperation::compute_program_hash(
+     auto stochastic_rounding = args.stochastic_rounding;
+     auto max_exp_avg_sq_initialized = tensor_args.max_exp_avg_sq.has_value();
+     auto hash = tt::tt_metal::operation::hash_operation<AdamWDeviceOperation>(
+-        amsgrad, stochastic_rounding, max_exp_avg_sq_initialized, param_tensor.dtype(), param_logical_shape);
++        amsgrad, stochastic_rounding, max_exp_avg_sq_initialized, param_tensor.dtype(),
++        tensor_args.grad.dtype(), param_logical_shape);
+ 
+     return hash;
+ }
+diff --git a/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_program_factory.cpp b/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_program_factory.cpp
+index c6a6513c..7b42ef14 100644
+--- a/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_program_factory.cpp
++++ b/tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_program_factory.cpp
+@@ -237,7 +237,7 @@ AdamWProgramFactory::cached_program_t AdamWProgramFactory::create(
+ 
+     // Determine data formats based on param dtype
+     tt::DataFormat param_data_format = datatype_to_dataformat_converter(param.dtype());
+-    tt::DataFormat grad_data_format = tt::DataFormat::Float16_b;  // Gradient is always bf16
++    tt::DataFormat grad_data_format = datatype_to_dataformat_converter(grad.dtype());
+     tt::DataFormat intermediate_data_format = tt::DataFormat::Float32;
+ 
+     uint32_t param_single_tile_size_bytes = tt::tile_size(param_data_format);
+diff --git a/tt-train/sources/ttml/models/common/transformer_common.hpp b/tt-train/sources/ttml/models/common/transformer_common.hpp
+index 40e043fd..97ee4983 100644
+--- a/tt-train/sources/ttml/models/common/transformer_common.hpp
++++ b/tt-train/sources/ttml/models/common/transformer_common.hpp
+@@ -53,7 +53,7 @@ autograd::TensorPtr memory_efficient_runner(
+     // define grad function and copy generator (in the state before forward pass)
+     autograd::GradFunction grad = [input, mask, out, forward_impl, generator]() mutable {
+         // detach input from existing graph
+-        auto input_detached = autograd::create_tensor(input->get_value());
++        auto input_detached = autograd::create_tensor(input->get_value(autograd::PreferredPrecision::NATIVE));
+         // enable gradients for the detached input so the graph is built during recomputation
+         input_detached->set_requires_grad(true);
+         // run forward pass again
+diff --git a/tt-train/sources/ttml/nanobind/nb_autograd.cpp b/tt-train/sources/ttml/nanobind/nb_autograd.cpp
+index 768f5331..ba724f87 100644
+--- a/tt-train/sources/ttml/nanobind/nb_autograd.cpp
++++ b/tt-train/sources/ttml/nanobind/nb_autograd.cpp
+@@ -112,7 +112,9 @@ void py_module(nb::module_& m) {
+         py_tensor.def("is_grad_initialized", &Tensor::is_grad_initialized, "Check if gradient is initialized");
+         py_tensor.def(
+             "assign",
+-            [](const TensorPtr& self, const TensorPtr& other) { self->set_value(other->get_value()); },
++            [](const TensorPtr& self, const TensorPtr& other) {
++                self->set_value(other->get_value(autograd::PreferredPrecision::NATIVE));
++            },
+             nb::arg("other"));
+         py_tensor.def_static(
+             "from_numpy",
+diff --git a/tt-train/sources/ttml/ops/binary_ops.cpp b/tt-train/sources/ttml/ops/binary_ops.cpp
+index 5df69959..b4496a77 100644
+--- a/tt-train/sources/ttml/ops/binary_ops.cpp
++++ b/tt-train/sources/ttml/ops/binary_ops.cpp
+@@ -104,8 +104,12 @@ autograd::TensorPtr operator+(const autograd::TensorPtr& a, const autograd::Tens
+     auto out = autograd::create_tensor();
+ 
+     constexpr ttsl::Span<const ttnn::operations::unary::EltwiseUnaryWithParam> none{};
++    const std::optional<bool> accurate_bf16 =
++        a->get_value().dtype() == ttnn::DataType::BFLOAT16 && b->get_value().dtype() == ttnn::DataType::BFLOAT16
++            ? std::optional<bool>{false}
++            : std::nullopt;
+     out->set_value(
+-        ttnn::add(a->get_value(), b->get_value(), std::nullopt, std::nullopt, std::nullopt, none, none, none));
++        ttnn::add(a->get_value(), b->get_value(), std::nullopt, std::nullopt, std::nullopt, none, none, none, accurate_bf16));
+     autograd::GradFunction grad = [a, b, out]() {
+         if (was_broadcasted(a, out->get_grad())) {
+             a->add_grad(unbroadcast_grad(a, out->get_grad()));
+@@ -127,7 +131,13 @@ autograd::TensorPtr operator+(const autograd::TensorPtr& a, const autograd::Tens
+ autograd::TensorPtr operator-(const autograd::TensorPtr& a, const autograd::TensorPtr& b) {
+     auto out = autograd::create_tensor();
+ 
+-    out->set_value(ttnn::subtract(a->get_value(), b->get_value()));
++    constexpr ttsl::Span<const ttnn::operations::unary::EltwiseUnaryWithParam> none{};
++    const std::optional<bool> accurate_bf16 =
++        a->get_value().dtype() == ttnn::DataType::BFLOAT16 && b->get_value().dtype() == ttnn::DataType::BFLOAT16
++            ? std::optional<bool>{false}
++            : std::nullopt;
++    out->set_value(ttnn::subtract(
++        a->get_value(), b->get_value(), std::nullopt, std::nullopt, std::nullopt, none, none, none, accurate_bf16));
+     autograd::GradFunction grad = [a, b, out]() {
+         if (was_broadcasted(a, out->get_grad())) {
+             a->add_grad(unbroadcast_grad(a, out->get_grad()));
+@@ -154,16 +164,16 @@ autograd::TensorPtr operator*(const autograd::TensorPtr& a, const autograd::Tens
+     out->set_value(ttnn::multiply(
+         a->get_value(),
+         b->get_value(),
+-        /* fast_and_approximate_mode*/ true));
++        /* fast_and_approximate_mode*/ false));
+     autograd::GradFunction grad = [a, b, out]() {
+         auto a_grad = ttnn::multiply(
+             out->get_grad(),
+             b->get_value(),
+-            /* fast_and_approximate_mode*/ true);
++            /* fast_and_approximate_mode*/ false);
+         auto b_grad = ttnn::multiply(
+             out->get_grad(),
+             a->get_value(),
+-            /* fast_and_approximate_mode*/ true);
++            /* fast_and_approximate_mode*/ false);
+ 
+         if (was_broadcasted(a, a_grad)) {
+             a->add_grad(unbroadcast_grad(a, a_grad));
+diff --git a/tt-train/sources/ttml/optimizers/adamw_full_precision.cpp b/tt-train/sources/ttml/optimizers/adamw_full_precision.cpp
+index 060dc2a6..b6fafd6f 100644
+--- a/tt-train/sources/ttml/optimizers/adamw_full_precision.cpp
++++ b/tt-train/sources/ttml/optimizers/adamw_full_precision.cpp
+@@ -23,9 +23,9 @@ AdamWFullPrecision::AdamWFullPrecision(
+     OptimizerBase(std::move(parameters)), m_config(config) {
+     for (const auto& [name, tensor_ptr] : m_parameters) {
+         if (tensor_ptr->get_requires_grad()) {
+-            // Create fp32 master weights from the initial bf16 weights
+-            auto bf16_weights = tensor_ptr->get_value(autograd::PreferredPrecision::HALF);
+-            auto fp32_master = ttnn::typecast(bf16_weights, tt::tt_metal::DataType::FLOAT32);
++            // Preserve native FP32 adapters as well as BF16 model weights.
++            auto weights = tensor_ptr->get_value(autograd::PreferredPrecision::NATIVE);
++            auto fp32_master = ttnn::typecast(weights, tt::tt_metal::DataType::FLOAT32);
+             m_master_weights.emplace(name, autograd::create_tensor(fp32_master, /* requires_grad */ false));
+ 
+             // Create fp32 momentum buffers
+@@ -49,7 +49,7 @@ AdamWFullPrecision::AdamWFullPrecision(
+ void AdamWFullPrecision::zero_grad() {
+     for (auto& [name, tensor_ptr] : m_parameters) {
+         if (tensor_ptr->get_requires_grad() && tensor_ptr->is_grad_initialized()) {
+-            tensor_ptr->set_grad(core::zeros_like(tensor_ptr->get_value()));
++            tensor_ptr->set_grad(core::zeros_like(tensor_ptr->get_value(autograd::PreferredPrecision::NATIVE)));
+         }
+     }
+ }
+@@ -95,15 +95,17 @@ void AdamWFullPrecision::step() {
+             m_config.epsilon,
+             m_config.weight_decay);
+ 
+-        // Convert updated fp32 master weights back to bf16 visible weights
+-        auto updated_bf16_weights = ttnn::typecast(master_weights, tt::tt_metal::DataType::BFLOAT16);
+-        theta_ptr->set_value(updated_bf16_weights);
++        // Retain the parameter's original visible dtype after every update.
++        const auto dtype = theta_ptr->get_value(autograd::PreferredPrecision::NATIVE).dtype();
++        theta_ptr->set_value(ttnn::typecast(master_weights, dtype));
+     }
+ }
+ 
+ serialization::StateDict AdamWFullPrecision::get_state_dict() const {
+     serialization::StateDict dict;
+     dict["steps"] = m_steps;
++    dict["beta1_pow"] = m_beta1_pow;
++    dict["beta2_pow"] = m_beta2_pow;
+     dict["lr"] = m_config.lr;
+     dict["beta1"] = m_config.beta1;
+     dict["beta2"] = m_config.beta2;
+@@ -128,6 +130,10 @@ void AdamWFullPrecision::set_state_dict(const serialization::StateDict& dict) {
+     m_config.epsilon = serialization::get_value_type<float>(dict, "epsilon");
+     m_config.weight_decay = serialization::get_value_type<float>(dict, "weight_decay");
+     set_steps(serialization::get_value_type<size_t>(dict, "steps"));
++    if (dict.contains("beta1_pow")) {
++        m_beta1_pow = serialization::get_value_type<float>(dict, "beta1_pow");
++        m_beta2_pow = serialization::get_value_type<float>(dict, "beta2_pow");
++    }
+     m_master_weights = std::get<serialization::NamedParameters>(dict.at("master_weights"));
+     m_exp_avg = std::get<serialization::NamedParameters>(dict.at("exp_avg"));
+     m_exp_avg_sq = std::get<serialization::NamedParameters>(dict.at("exp_avg_sq"));

@@ -1,0 +1,187 @@
+{
+  "date_utc": "2026-12-09",
+  "original_results": {
+    "repository": "dla020501/tenstorrent-robotics-experiment-results",
+    "revision": "e88c6cf90c66f91b4a9001d3df1fe8015739bce0",
+    "verified_files": 292,
+    "verified_bytes": 104413320600,
+    "verification": "LFS object SHA-256 or SHA-256 of downloaded ordinary file, checked against original release manifest"
+  },
+  "addition": {
+    "revision": "c53086ffa0de43619e9139156b48d3258a710ba0",
+    "downloads_compared_to_local_sha256": 13
+  },
+  "site": {
+    "zip_sha256": "28486d5f779bd2c367dc51004b67aebb35d27a8fca36b8c031425a3b7bf32703",
+    "file_types": {
+      ".json": 61,
+      ".csv": 2,
+      ".mp4": 120,
+      ".png": 4
+    },
+    "unique_mp4": 93,
+    "checks": "187 files compared to published HTTP responses, all MP4 streams inspected with ffprobe; remote ZIP downloaded anonymously, all 187 member SHA-256 values rechecked"
+  },
+  "vla_jepa": {
+    "base_repository": "lerobot/VLA-JEPA-Pretrain",
+    "base_revision": "e946c3e5b538d760f4b4ff239d1b1c12090c041d",
+    "base_model_sha256": "7872e3f4d805d81382b7bde4c394041fbda5776e024906d20c249288d38e30ed",
+    "base_source": "Local base copy verified against upstream LFS SHA-256",
+    "restored_file_count": 60,
+    "model_bytes": 61632125500,
+    "delta_zip_bytes": 12081222,
+    "variants": [
+      {
+        "variant": "cpu",
+        "delta_bytes": 14802,
+        "delta_sha256": "91aebb1e877b1419a90a5cc169a168e9be1d6ed86e51d346ecb1c0d97acd063b",
+        "restored": {
+          "model.safetensors": "2084379a8c96810ddf2db82eddfd8d7b873516d267a1daf4884b0c52ca01404e",
+          "config.json": "74d5869924311736372575c7bbb97aa8c76d553f688874c5416187b1ba60cae0",
+          "policy_postprocessor.json": "4c6a9e44c4719c40347a0294d0686cb9f7cccda4a4657d69cec27556bea5c011",
+          "policy_preprocessor.json": "043313b466e4291e442e8491951c538d7e90f7725c808f21366f3f85134c5550",
+          "policy_postprocessor_step_2_unnormalizer_processor.safetensors": "624ab2c26ca9c5951f16d7a3c914f347f5472c1141b2c5dbb3b319d2e895d6c4",
+          "policy_preprocessor_step_3_normalizer_processor.safetensors": "624ab2c26ca9c5951f16d7a3c914f347f5472c1141b2c5dbb3b319d2e895d6c4"
+        }
+      },
+      {
+        "variant": "decoder-cpu",
+        "delta_bytes": 1573039,
+        "delta_sha256": "d30715af2da2942ee0bcbdfa097049f5d6db8974e95a1752790e002a250a60ee",
+        "restored": {
+          "model.safetensors": "b45f544b4bafe54f2f94bb638b54edd0830da5c25e7ea239175c6f5ce7651cdc",
+          "config.json": "74d5869924311736372575c7bbb97aa8c76d553f688874c5416187b1ba60cae0",
+          "policy_postprocessor.json": "4c6a9e44c4719c40347a0294d0686cb9f7cccda4a4657d69cec27556bea5c011",
+          "policy_preprocessor.json": "043313b466e4291e442e8491951c538d7e90f7725c808f21366f3f85134c5550",
+          "policy_postprocessor_step_2_unnormalizer_processor.safetensors": "624ab2c26ca9c5951f16d7a3c914f347f5472c1141b2c5dbb3b319d2e895d6c4",
+          "policy_preprocessor_step_3_normalizer_processor.safetensors": "624ab2c26ca9c5951f16d7a3c914f347f5472c1141b2c5dbb3b319d2e895d6c4"
+        }
+      },
+      {
+        "variant": "decoder-npu",
+        "delta_bytes": 1573139,
+        "delta_sha256": "0c13b70ee8657ee3d42b5028d2432d08b823df5b79cebd145e5933a9ba428138",
+        "restored": {
+          "model.safetensors": "9179afbb3fa6fab6c739e6e7312d5bc94c93ffdfc8af097bd7ce0ef086e860f0",
+          "config.json": "74d5869924311736372575c7bbb97aa8c76d553f688874c5416187b1ba60cae0",
+          "policy_postprocessor.json": "4c6a9e44c4719c40347a0294d0686cb9f7cccda4a4657d69cec27556bea5c011",
+          "policy_preprocessor.json": "043313b466e4291e442e8491951c538d7e90f7725c808f21366f3f85134c5550",
+          "policy_postprocessor_step_2_unnormalizer_processor.safetensors": "624ab2c26ca9c5951f16d7a3c914f347f5472c1141b2c5dbb3b319d2e895d6c4",
+          "policy_preprocessor_step_3_normalizer_processor.safetensors": "624ab2c26ca9c5951f16d7a3c914f347f5472c1141b2c5dbb3b319d2e895d6c4"
+        }
+      },
+      {
+        "variant": "npu",
+        "delta_bytes": 14799,
+        "delta_sha256": "f9cb505ea3d77eb4aef6a2479e38634bca805a89b071e0296c88eba1cd47a89d",
+        "restored": {
+          "model.safetensors": "43f66f0e6657b6a2f13e063e3a24d3bb75fdd9593248301fcd13543b41312ec8",
+          "config.json": "74d5869924311736372575c7bbb97aa8c76d553f688874c5416187b1ba60cae0",
+          "policy_postprocessor.json": "4c6a9e44c4719c40347a0294d0686cb9f7cccda4a4657d69cec27556bea5c011",
+          "policy_preprocessor.json": "043313b466e4291e442e8491951c538d7e90f7725c808f21366f3f85134c5550",
+          "policy_postprocessor_step_2_unnormalizer_processor.safetensors": "624ab2c26ca9c5951f16d7a3c914f347f5472c1141b2c5dbb3b319d2e895d6c4",
+          "policy_preprocessor_step_3_normalizer_processor.safetensors": "624ab2c26ca9c5951f16d7a3c914f347f5472c1141b2c5dbb3b319d2e895d6c4"
+        }
+      },
+      {
+        "variant": "refinement-cpu",
+        "delta_bytes": 14924,
+        "delta_sha256": "e21bd1a2b421ee38686a33108b1090a9d23b763ca79c2eeac10aa3223e7b80f1",
+        "restored": {
+          "model.safetensors": "667fbe76186fef231b9b44162b76373e3d4b10089fee0da23c5dbb995269d164",
+          "config.json": "74d5869924311736372575c7bbb97aa8c76d553f688874c5416187b1ba60cae0",
+          "policy_postprocessor.json": "4c6a9e44c4719c40347a0294d0686cb9f7cccda4a4657d69cec27556bea5c011",
+          "policy_preprocessor.json": "043313b466e4291e442e8491951c538d7e90f7725c808f21366f3f85134c5550",
+          "policy_postprocessor_step_2_unnormalizer_processor.safetensors": "624ab2c26ca9c5951f16d7a3c914f347f5472c1141b2c5dbb3b319d2e895d6c4",
+          "policy_preprocessor_step_3_normalizer_processor.safetensors": "624ab2c26ca9c5951f16d7a3c914f347f5472c1141b2c5dbb3b319d2e895d6c4"
+        }
+      },
+      {
+        "variant": "refinement-npu",
+        "delta_bytes": 14923,
+        "delta_sha256": "4fd735bfc9c3f9fe5b692c585b28a282a2a86c489151e42f858327b704d92133",
+        "restored": {
+          "model.safetensors": "0d91514ade17fc18b770629ce1101ed0205055e03b86bc95c73d02b6552a2411",
+          "config.json": "74d5869924311736372575c7bbb97aa8c76d553f688874c5416187b1ba60cae0",
+          "policy_postprocessor.json": "4c6a9e44c4719c40347a0294d0686cb9f7cccda4a4657d69cec27556bea5c011",
+          "policy_preprocessor.json": "043313b466e4291e442e8491951c538d7e90f7725c808f21366f3f85134c5550",
+          "policy_postprocessor_step_2_unnormalizer_processor.safetensors": "624ab2c26ca9c5951f16d7a3c914f347f5472c1141b2c5dbb3b319d2e895d6c4",
+          "policy_preprocessor_step_3_normalizer_processor.safetensors": "624ab2c26ca9c5951f16d7a3c914f347f5472c1141b2c5dbb3b319d2e895d6c4"
+        }
+      },
+      {
+        "variant": "state-cpu",
+        "delta_bytes": 1576144,
+        "delta_sha256": "e25a845a19b380553f5e8a25645faca9d7253a5586b7c272f6c410739a1da41a",
+        "restored": {
+          "model.safetensors": "1137a1d98f61d538eea51f41318817e66004e5103cdd55f0faede95103d5b095",
+          "config.json": "c716d30311fd98d927154b5f49a675579091065686b8cccf5e463a19c2a8d393",
+          "policy_postprocessor.json": "4c6a9e44c4719c40347a0294d0686cb9f7cccda4a4657d69cec27556bea5c011",
+          "policy_preprocessor.json": "043313b466e4291e442e8491951c538d7e90f7725c808f21366f3f85134c5550",
+          "policy_postprocessor_step_2_unnormalizer_processor.safetensors": "b0d60ae85dd174328e14a49799c61a751cc00f6e7aa634cefee5515cd23641bf",
+          "policy_preprocessor_step_3_normalizer_processor.safetensors": "b0d60ae85dd174328e14a49799c61a751cc00f6e7aa634cefee5515cd23641bf"
+        }
+      },
+      {
+        "variant": "state-encoder-cpu",
+        "delta_bytes": 2859279,
+        "delta_sha256": "cb04de3af7538c7840040fdaf17e48c5dd512403041c57d16953df62a665b0b5",
+        "restored": {
+          "model.safetensors": "191049c37cb1875f302769a289fd608ce3144699fb91c05c826cc12bddded670",
+          "config.json": "c716d30311fd98d927154b5f49a675579091065686b8cccf5e463a19c2a8d393",
+          "policy_postprocessor.json": "4c6a9e44c4719c40347a0294d0686cb9f7cccda4a4657d69cec27556bea5c011",
+          "policy_preprocessor.json": "043313b466e4291e442e8491951c538d7e90f7725c808f21366f3f85134c5550",
+          "policy_postprocessor_step_2_unnormalizer_processor.safetensors": "b0d60ae85dd174328e14a49799c61a751cc00f6e7aa634cefee5515cd23641bf",
+          "policy_preprocessor_step_3_normalizer_processor.safetensors": "b0d60ae85dd174328e14a49799c61a751cc00f6e7aa634cefee5515cd23641bf"
+        }
+      },
+      {
+        "variant": "state-encoder-npu",
+        "delta_bytes": 2864242,
+        "delta_sha256": "cc844841bbd9e055d41085ba0505a64225469d1d33dc4add8c8049f1d95631db",
+        "restored": {
+          "model.safetensors": "c7445cee1e69411223d937f597cbf934773d6c188c3fa08136280354580e5f71",
+          "config.json": "c716d30311fd98d927154b5f49a675579091065686b8cccf5e463a19c2a8d393",
+          "policy_postprocessor.json": "4c6a9e44c4719c40347a0294d0686cb9f7cccda4a4657d69cec27556bea5c011",
+          "policy_preprocessor.json": "043313b466e4291e442e8491951c538d7e90f7725c808f21366f3f85134c5550",
+          "policy_postprocessor_step_2_unnormalizer_processor.safetensors": "b0d60ae85dd174328e14a49799c61a751cc00f6e7aa634cefee5515cd23641bf",
+          "policy_preprocessor_step_3_normalizer_processor.safetensors": "b0d60ae85dd174328e14a49799c61a751cc00f6e7aa634cefee5515cd23641bf"
+        }
+      },
+      {
+        "variant": "state-npu",
+        "delta_bytes": 1575931,
+        "delta_sha256": "095e5063d0e60c20a07f545b5fdf4c27f1d3781ca1fbab5a48296f379e0dd345",
+        "restored": {
+          "model.safetensors": "15fbf369b527d8c93b52ed941b6fa22e34e31c771b2647b5be1e9664ec925169",
+          "config.json": "c716d30311fd98d927154b5f49a675579091065686b8cccf5e463a19c2a8d393",
+          "policy_postprocessor.json": "4c6a9e44c4719c40347a0294d0686cb9f7cccda4a4657d69cec27556bea5c011",
+          "policy_preprocessor.json": "043313b466e4291e442e8491951c538d7e90f7725c808f21366f3f85134c5550",
+          "policy_postprocessor_step_2_unnormalizer_processor.safetensors": "b0d60ae85dd174328e14a49799c61a751cc00f6e7aa634cefee5515cd23641bf",
+          "policy_preprocessor_step_3_normalizer_processor.safetensors": "b0d60ae85dd174328e14a49799c61a751cc00f6e7aa634cefee5515cd23641bf"
+        }
+      }
+    ]
+  },
+  "mapush": {
+    "source": "clean public clone, replay of terminal records",
+    "cpu": [
+      169,
+      300
+    ],
+    "npu": [
+      159,
+      300
+    ]
+  },
+  "patches": [
+    {
+      "base": "36dc937428db9506c924b6f3f6e490fdbc656377",
+      "matched_files": 13
+    },
+    {
+      "base": "825e70b4fd7dc51a622eba42ee2e119e7aca5dcf",
+      "matched_files": 2
+    }
+  ]
+}

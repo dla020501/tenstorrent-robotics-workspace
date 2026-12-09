@@ -1,0 +1,23 @@
+checkout	commit	upstream	modified_tracked_paths	untracked_paths
+ACT	742c753c0d4a5d87076c8f69e5628c79a8cc5488	https://github.com/tonyzhaozh/act/tree/742c753c0d4a5d87076c8f69e5628c79a8cc5488	-	-
+DexVLA	fc21a822f4c774e242eb6f1ab4a235788de7aba9	https://github.com/juruobenruo/DexVLA/tree/fc21a822f4c774e242eb6f1ab4a235788de7aba9	-	-
+DreamVLA	2318020723b774f928bd328d807bae8f14b3b9f4	https://github.com/Zhangwenyao1/DreamVLA/tree/2318020723b774f928bd328d807bae8f14b3b9f4	-	-
+EdgeVLA	e814a13e76d2b5625c8809596478c40364382346	https://github.com/kscalelabs/evla/tree/e814a13e76d2b5625c8809596478c40364382346	-	-
+FlowPolicy	86d10c14972b4eab083abec9026749c340f8e5ed	https://github.com/zql-kk/FlowPolicy/tree/86d10c14972b4eab083abec9026749c340f8e5ed	-	-
+HumanVLA	b910bb1543a0ae18bd4167990b568dd389f05e52	https://github.com/AllenXuuu/HumanVLA/tree/b910bb1543a0ae18bd4167990b568dd389f05e52	-	-
+Isaac-GR00T	708617f5716c63fc0a327391492ea2b91977ae90	https://github.com/NVIDIA/Isaac-GR00T/tree/708617f5716c63fc0a327391492ea2b91977ae90	-	-
+MergeVLA	5ef0e0d09af166d6e6c7128e0189cc0c5896737c	https://github.com/MergeVLA/MergeVLA/tree/5ef0e0d09af166d6e6c7128e0189cc0c5896737c	-	-
+RL4VLA	de46e0174e7ac310255a2836718fcefab28b8963	https://github.com/gen-robot/RL4VLA/tree/de46e0174e7ac310255a2836718fcefab28b8963	-	-
+RLinf	3b98d93b0c8be5bb8764935c7e9d04cfa2658d62	https://github.com/RLinf/RLinf/tree/3b98d93b0c8be5bb8764935c7e9d04cfa2658d62	-	-
+VLA-Adapter	23fa0c9c159e2aa04341cdd3e924f44061311060	https://github.com/OpenHelix-Team/VLA-Adapter/tree/23fa0c9c159e2aa04341cdd3e924f44061311060	-	-
+VLA-RFT	376693ed11a82dd6f1d069939911a84fc9b35729	https://github.com/OpenHelix-Team/VLA-RFT/tree/376693ed11a82dd6f1d069939911a84fc9b35729	-	logs/libero/RFT/20261124/output.log
+clip	d05afc436d78f1c48dc0dbf8e5980a9d471f35f6	https://github.com/openai/CLIP/tree/d05afc436d78f1c48dc0dbf8e5980a9d471f35f6	-	-
+diffusion_policy	5ba07ac6661db573af695b419a7947ecb704690f	https://github.com/real-stanford/diffusion_policy/tree/5ba07ac6661db573af695b419a7947ecb704690f	-	-
+lerobot	c5a8bed13f67c192f84d2b00e8429afd85745e1a	https://github.com/huggingface/lerobot/tree/c5a8bed13f67c192f84d2b00e8429afd85745e1a	-	-
+lerobot033	b883328e6c95681ca90a18b102e4ae5e1f91e2bf	https://github.com/huggingface/lerobot/tree/b883328e6c95681ca90a18b102e4ae5e1f91e2bf	-	-
+octo	241fb3514b7c40957a86d869fecb7c7fc353f540	https://github.com/octo-models/octo/tree/241fb3514b7c40957a86d869fecb7c7fc353f540	-	-
+openpi	215abfb217dbac7d5f1273282331b9b1866c0479	https://github.com/Physical-Intelligence/openpi/tree/215abfb217dbac7d5f1273282331b9b1866c0479	-	-
+openvla	c8f03f48af692657d3060c19588038c7220e9af9	https://github.com/openvla/openvla/tree/c8f03f48af692657d3060c19588038c7220e9af9	-	-
+openvla-oft	e4287e94541f459edc4feabc4e181f537cd569a8	https://github.com/moojink/openvla-oft/tree/e4287e94541f459edc4feabc4e181f537cd569a8	-	-
+tt-metal	825e70b4fd7dc51a622eba42ee2e119e7aca5dcf	https://github.com/tenstorrent/tt-metal/tree/825e70b4fd7dc51a622eba42ee2e119e7aca5dcf	models/experimental/openvla/tt/open_vla.py, models/experimental/pi0/tt/ttnn_gemma.py	-
+vla.cpp	297b9c935ee858f1e8f06d03183ebdb8487653c2	https://github.com/VinRobotics/vla.cpp/tree/297b9c935ee858f1e8f06d03183ebdb8487653c2	-	-

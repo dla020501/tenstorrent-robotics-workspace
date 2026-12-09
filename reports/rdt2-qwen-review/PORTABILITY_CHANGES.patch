@@ -1,0 +1,11 @@
+--- original/tenstorrent/native_program.py
++++ bundle/tenstorrent/native_program.py
+@@ -10,6 +10,8 @@
+     def __init__(self, manifest):
+         self.program = json.loads(Path(manifest).read_text())
+         for kernel in self.program['kernels']:
++            # 공유 폴더를 옮겨도 manifest 옆의 C++ 파일을 찾도록 절대 경로를 복원합니다.
++            kernel['path'] = str((Path(manifest).resolve().parent / Path(kernel['path']).name).resolve())
+             assert hashlib.sha256(Path(kernel['path']).read_bytes()).hexdigest() == kernel['sha256']
+         assert sum(c['total_size'] for c in self.program['cbs']) <= 1336 * 1024
+ 

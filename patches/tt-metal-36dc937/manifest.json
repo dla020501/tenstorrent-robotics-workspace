@@ -1,0 +1,33 @@
+{
+  "repository": "/workspace/repos/tt-metal",
+  "commit": "36dc937428db9506c924b6f3f6e490fdbc656377",
+  "modified_files": [
+    "models/demos/qwen25_vl/tt/model.py",
+    "tt-train/sources/ttml/autograd/callback.cpp",
+    "tt-train/sources/ttml/autograd/tensor.cpp",
+    "tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/cross_entropy_bw_program_factory.cpp",
+    "tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/compute/cross_entropy_bw_kernel.cpp",
+    "tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/reader_cross_entropy_bw_interleaved_start_id.cpp",
+    "tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/kernels/dataflow/writer_cross_entropy_bw_interleaved_start_id.cpp",
+    "tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_device_operation.cpp",
+    "tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_program_factory.cpp",
+    "tt-train/sources/ttml/models/common/transformer_common.hpp",
+    "tt-train/sources/ttml/nanobind/nb_autograd.cpp",
+    "tt-train/sources/ttml/ops/binary_ops.cpp",
+    "tt-train/sources/ttml/optimizers/adamw_full_precision.cpp"
+  ],
+  "patch_bytes": 30201,
+  "created_utc": "20261118T054606Z",
+  "updated_commit": "870f8ca892c9654c1ff0e374d626e329aba74c54",
+  "autostash_commit": "14c558605cbd326a594bde72ff60227196bd223f",
+  "conflicted_paths": [
+    "models/demos/qwen25_vl/tt/model.py",
+    "tt-train/sources/ttml/metal/ops/cross_entropy_bw/device/cross_entropy_bw_program_factory.cpp",
+    "tt-train/sources/ttml/metal/optimizers/adamw/device/adamw_device_operation.cpp",
+    "tt-train/sources/ttml/nanobind/nb_autograd.cpp",
+    "tt-train/sources/ttml/ops/binary_ops.cpp",
+    "tt-train/sources/ttml/optimizers/adamw_full_precision.cpp"
+  ],
+  "local_changes_reapplied": false,
+  "reason": "Upstream training API refactor conflicts with local patches; retained full patch and file backups plus Git stash."
+}

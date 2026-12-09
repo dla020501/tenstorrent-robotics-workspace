@@ -1,0 +1,60 @@
+{
+  "validated_utc": "2026-11-17T10:07:32.721653+00:00",
+  "run_id": "20261117T100422_328967Z",
+  "executed_notebook_code_cells": 4,
+  "notebook_errors": 0,
+  "validation": {
+    "CPU": {
+      "actual_new_forward_executed": true,
+      "all_56_QKV_tensors_bitwise_match_original": true,
+      "metadata": {
+        "backend": "CPU",
+        "run_id": "20261117T100422_328967Z",
+        "input_sha256": "1b3d5b0c6b672777b79e3b8c200f4cfe8f0522aa760b34f59ac651a76f5f1479",
+        "weight_sha256": "cc5eb6ddd32d3d2cff146732afc14366f9e841c732c5ced136a05292cf1ff0c9",
+        "weight_count": 729,
+        "valid_tokens": 410,
+        "torch": "2.7.1+cpu",
+        "transformers": "4.51.3",
+        "inference_seconds": 5.009809257928282,
+        "total_seconds": 15.221660437062383,
+        "completed_utc": "2026-11-17T10:04:42.269105+00:00",
+        "CPU_precomputed_features_used": false,
+        "NPU_access_denied": true
+      }
+    },
+    "NPU": {
+      "actual_new_forward_executed": true,
+      "all_56_QKV_tensors_bitwise_match_original": true,
+      "metadata": {
+        "backend": "NPU",
+        "run_id": "20261117T100422_328967Z",
+        "input_sha256": "1b3d5b0c6b672777b79e3b8c200f4cfe8f0522aa760b34f59ac651a76f5f1479",
+        "weight_sha256": "cc5eb6ddd32d3d2cff146732afc14366f9e841c732c5ced136a05292cf1ff0c9",
+        "weight_count": 729,
+        "opened_PCI": [
+          6
+        ],
+        "compute_grid": [
+          12,
+          10
+        ],
+        "valid_tokens": 410,
+        "torch": "2.14.1+cpu",
+        "inference_seconds": 36.940843608696014,
+        "total_seconds": 86.94558347482234,
+        "completed_utc": "2026-11-17T10:06:16.976408+00:00",
+        "CPU_precomputed_features_used": false,
+        "actual_NPU_forward_executions": 1,
+        "mesh_closed": true,
+        "transformers": "5.19.0",
+        "driver_FDs_before_process_exit": [
+          "/dev/tenstorrent/6"
+        ]
+      }
+    }
+  },
+  "original_model_sources_unchanged": true,
+  "fresh_machine_SDK_build_tested": false,
+  "checkpoint_included": false
+}

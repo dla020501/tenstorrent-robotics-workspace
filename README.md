@@ -4,6 +4,8 @@
 
 [모델별 코드](#모델별-포팅-코드) · [수정과 문제 해결](#포팅-중-수정한-코드와-검증-결과) · [학습 전후 결과](#학습-후-rollout은-개선됐나) · [rollout 영상 16편](#rollout-영상) · [PCIe x8 지연시간](#pcie-x8-지연시간) · [재현 명령](#직접-재현하기) · [changh95 포트 출처](#changh95-공개-포트와-실제-사용한-코드)
 
+[서버 없이 자료 복원하기](docs/server-handoff.md) · [웹 측정값과 rollout 영상 오프라인 다운로드](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/resolve/c53086ffa0de43619e9139156b48d3258a710ba0/handoff/rollout-evidence.zip)
+
 ## 모델별 포팅 코드
 
 [8종의 동일 가중치 rollout](#rollout-결과)과 [13종의 VLA 행동층·오프라인 RL 구현](#vla-행동층과-오프라인-rl-포트)에서 모델을 찾을 수 있습니다.

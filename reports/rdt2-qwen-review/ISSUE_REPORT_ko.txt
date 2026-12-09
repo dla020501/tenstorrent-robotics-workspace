@@ -1,0 +1,26 @@
+안녕하세요. RDT2의 Qwen2.5-VL 경로를 Tenstorrent NPU로 포팅하면서 동일 가중치·입력의 CPU/NPU 출력을 비교했습니다.
+
+가중치: robotics-diffusion-transformer/RDT2-VQ, revision ec7e7f3aa4259224481c3cbd5816cc3f35354bec.
+CPU: PyTorch 2.7.1+cpu / Transformers 4.51.3, BF16, SDPA, model.to(BF16).
+NPU: TTML/TTNN, Blackhole Galaxy 한 칩(12x10). 전체 환경은 environment.json 참고.
+비교 입력: 같은 전처리된 영상·토큰 1건, 유효 토큰 410개. 가중치/입력 바이트 해시를 검증했습니다.
+측정 위치: Q/K는 RoPE 후, V는 v_proj 이후 head 분리한 값이며 attention 계산 전입니다.
+14층 상대 L1: Q 1.129751%, K 0.788646%, V 1.757248%.
+14층 상대 L2: Q 0.992566%, K 0.592770%, V 1.964806%.
+14층 V 최대 절대차는 0.37109375이며, 해당 좌표 CPU=0.83203125, NPU=0.4609375입니다.
+V 상대 L2는 1층 0.743709%에서 14층 1.964806%로 증가했습니다.
+
+NPU 경로는 Torch/XLA가 아닙니다. 이 작업에서 작성한 TTML/TTNN 모델 구현을 사용합니다.
+특히 projection은 DirectLinear → sfpu_linear.linear → 직접 작성한 TT-Metal C++ SFPU 커널입니다.
+BF16 입출력과 FP32 중간 누산을 사용합니다. TTNN 기본 linear만 사용한 비교는 아닙니다.
+같은 가중치의 PyTorch 기준과 이 구현 사이에 위 수치 차이가 있습니다.
+
+BF16 연산·반올림·누산 방식 차이로 예상할 수 있는 범위인지,
+아니면 구현/커널 설정 문제를 의심해야 하는지 의견을 여쭙고 싶습니다.
+우선 비교하면 좋을 표준 TTNN 연산 경로나 kernel 설정이 있을까요?
+
+이 패키지에는 소스, 실행 코드/출력, 입력, 층별 오차와 한국어 주석이 있습니다.
+원시 텐서 포함 ZIP에서는 NPU 없이도 recompute_metrics.py로 같은 지표를 계산할 수 있습니다.
+이 결과는 관측 1건의 수치 비교이며 학습 성공이나 로봇 rollout 성공을 입증하지 않습니다.
+
+SDK의 로컬 수정 13개도 SDK_LOCAL_CHANGES.patch에 포함했습니다. 깨끗한 upstream SDK만의 결과는 아닙니다.
