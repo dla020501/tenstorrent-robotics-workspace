@@ -18,7 +18,22 @@
 | [**Research Atlas (장비 판정)**](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/research-verdict) | 1,288 에피소드·커널 실측·×8 지연시간 기반 연구 장비 평가 보고서 |
 | [**복원 · 반납 문서**](docs/server-handoff.md) | [서버 없이 자료 복원하기](docs/server-handoff.md) · [전체 재현 안내](docs/reproduce.md) · [changh95 포트 비교](docs/changh95-ports.md) |
 
-**목차:** [1. Tenstorrent에서 부족한 점·한계 총정리](#1-tenstorrentblackhole에서-부족한-점--한계-총정리) · [2. Rollout 영상 16편 바로 보기](#2-rollout-영상-16편-바로-보기) · [3. 모델별 포팅 코드와 결과(21종)](#3-모델별-포팅-코드와-실측-결과-21종) · [4. 포팅 중 수정한 코드와 패치](#4-포팅-중-수정한-코드와-업스트림-패치) · [5. 학습 전후 rollout 개선 검증](#5-학습-후-rollout은-개선됐나) · [6. 21종 외 대규모 추가 실험](#6-21종-외-대규모-추가-실험-rdt2--vla-jepa--tt_isaac--tt_smolvla--td-mpc2) · [7. PCIe ×8 지연시간](#7-pcie-gen5-8-지연시간-실측) · [8. 직접 재현하기](#8-직접-재현하기) · [9. changh95에서 가져온 코드(4종)](#9-changh95-공개-포트에서-가져와-사용한-코드-4종) · [10. 저장소 전체 디렉터리·파일 완전 맵](#10-저장소-전체-디렉터리-및-핵심-파일-완전-안내)
+### 목차
+
+1. [Tenstorrent(Blackhole)에서 부족한 점 · 한계 총정리](#1-tenstorrentblackhole에서-부족한-점--한계-총정리)
+   - [연산 · 커널별 미지원 · 오류 · 무음 CPU 폴백 상세표](#연산--커널별-미지원--오류--무음-cpu-폴백-상세표)
+2. [Rollout 영상 바로 보기 (CPU↔NPU 분기 12건 · 인라인 16편 · 전 모델 473편)](#2-rollout-영상-16편-바로-보기)
+   - [동일 환경·초기 상태 기준 CPU vs NPU 성패 분기 사례 (순수 추론 4건 · Fine-tuning/RL 8건)](#대표-영상--동일-환경초기-상태-기준-cpu-vs-npu-성패-분기-사례)
+   - [동일 결과 대조 인라인 영상 (15편)](#동일-결과-대조-인라인-영상-양쪽-성공--양쪽-실패--15편)
+   - [22종 전 모델 Rollout 영상 즉시 보기](#22종-전-모델-rollout-영상-즉시-보기-총-473편-중-대표-링크)
+3. [모델별 포팅 코드와 실측 결과 (21종)](#3-모델별-포팅-코드와-실측-결과-21종)
+4. [포팅 중 수정한 코드와 업스트림 패치](#4-포팅-중-수정한-코드와-업스트림-패치)
+5. [학습 후 rollout은 개선됐나](#5-학습-후-rollout은-개선됐나)
+6. [21종 외 대규모 추가 실험 (RDT2 · VLA-JEPA · `tt_isaac` · `tt_smolvla` · TD-MPC2)](#6-21종-외-대규모-추가-실험-rdt2--vla-jepa--tt_isaac--tt_smolvla--td-mpc2)
+7. [PCIe Gen5 ×8 지연시간 실측](#7-pcie-gen5-8-지연시간-실측)
+8. [직접 재현하기 (`reproduce.sh`)](#8-직접-재현하기)
+9. [`changh95` 공개 포트에서 가져와 사용한 코드 (4종)](#9-changh95-공개-포트에서-가져와-사용한-코드-4종)
+10. [저장소 전체 디렉터리 및 핵심 파일 완전 안내](#10-저장소-전체-디렉터리-및-핵심-파일-완전-안내)
 
 ---
 
@@ -96,7 +111,55 @@ https://github.com/user-attachments/assets/73536af9-f933-4542-8aa7-bf1c46d99eb0
 | **MAPush** (상위 정책) | **RL 학습 후 추론** (NPU RL 학습 완료 동일 체크포인트로 교차 추론) | Isaac Gym CPU PhysX · 상위 정책 · seed 2026 · 2번 환경 | **성공** (7,524스텝) | **실패** (8,002스텝 시간 초과) | [CPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/mapush-cpu.mp4) · [NPU 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/mapush-npu.mp4) |
 | **decPLM** (2 kg 운반) | **RL 학습 후 추론** (CPU RL 학습 완료 동일 체크포인트로 교차 추론) | Isaac Gym CPU PhysX · 14초 운반 · seed 42102 *(관측 해시 일치)* | **성공** (들기·이동 유지, 9.00초) | **실패** (바닥 재접촉, 4.46초) | [CPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/decplm-cpu.mp4) · [NPU 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/decplm-npu.mp4) |
 
-> 위 11개 분기 사례(순수 추론 4건 · Fine-tuning/RL 학습 후 추론 7건)와 위 ① MAPush 영상은 [Hugging Face 데이터셋 카드](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results#rollout-영상-바로-보기)에서 전부 **인라인 `<video>` 플레이어로 바로 재생**할 수 있습니다. (Diffusion Policy의 경우 최종 Conv1d를 별도 FP32 포트로 교체하면 아래 인라인 영상처럼 양쪽 모두 199스텝 성공으로 회복됩니다.)
+> 아래에서 위 **11개 분기 사례 전부**를 GitHub 페이지 안에서 클릭 없이 **좌·우(CPU vs NPU) 병렬 재생 애니메이션**으로 바로 볼 수 있으며, 원본 MP4 컨트롤러 재생은 각 항목의 MP4 링크 또는 [Hugging Face 데이터셋 카드](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results#rollout-영상-바로-보기)에서 열 수 있습니다. (Diffusion Policy의 경우 최종 Conv1d를 별도 FP32 포트로 교체하면 아래 인라인 영상처럼 양쪽 모두 199스텝 성공으로 회복됩니다.)
+
+#### 순수 추론 분기 영상 바로 보기 (4건 · Fine-tuning 없음 · 동일 공개 가중치·환경·초기 상태)
+
+**① OpenVLA 7B `[순수 추론 · 공개 Spatial 7B 가중치]`** — `LIBERO Spatial · seed 7 · 초기 0` *(관측 해시 일치)* · CPU **77스텝 성공** vs 전체 TTNN NPU **250스텝 실패** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/openrl-openvla-hf.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/openrl-openvla-native.mp4))
+
+![OpenVLA 7B 순수 추론 CPU 77 성공 vs NPU 250 실패](media/divergent/01-openvla-7b-inference.webp)
+
+**② VLA-JEPA `[순수 추론 · 공개 LIBERO 가중치]`** — `LIBERO Goal · task 1 · seed 7 · 초기 1` · CPU **167스텝 성공** vs NPU **300스텝 실패** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/extra-jepa-cpu-libero_goal.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/extra-jepa-tt-libero_goal.mp4))
+
+![VLA-JEPA 순수 추론 CPU 167 성공 vs NPU 300 실패](media/divergent/02-vla-jepa-inference.webp)
+
+**③ MAPush 중간 정책 `[순수 추론 · 저자 공개 가중치 · 역전]`** — `Isaac Gym CPU PhysX · 저자 300환경 · seed 0 · env 2` · CPU **1,002스텝 실패** vs NPU **856스텝 성공** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-author-cpu-seed0-env2.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-author-tt-seed0-env2.mp4))
+
+![MAPush 순수 추론 CPU 1002 실패 vs NPU 856 성공](media/divergent/03-mapush-mid-inference.webp)
+
+**④ decPLM 2 kg 운반 `[순수 추론 · 저자 공개 가중치 · 역전]`** — `Isaac Gym CPU PhysX · 14초 운반 · seed 42101` *(관측 해시 일치)* · CPU **실패 (최장 들기 4.90초)** vs NPU **성공 (최장 들기 9.00초)** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-decplm-pretrained-cpu-42101.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-decplm-pretrained-tt-42101.mp4))
+
+![decPLM 순수 추론 CPU 4.90s 실패 vs NPU 9.00s 성공](media/divergent/04-decplm-42101-inference.webp)
+
+#### Fine-tuning · RL 학습 후 추론 분기 영상 바로 보기 (7건 · 동일 학습 가중치·환경·초기 상태)
+
+**⑤ ACT `[Fine-tuning 후 추론 · 출력층 7,182파라미터 CPU SGD 2회 동일 가중치]`** — `ALOHA Transfer Cube · seed 0` *(관측 해시 일치)* · CPU **259스텝 성공** vs NPU **300스텝 실패** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-act-cpu-cpu.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-act-cpu-tt.mp4))
+
+![ACT Fine-tuning 후 추론 CPU 259 성공 vs NPU 300 실패](media/divergent/05-act-seed0-finetuned.webp)
+
+**⑥ Diffusion Policy `[Fine-tuning 후 추론 · 최종 1×1 Conv1d CPU SGD 2회 동일 가중치, 기본 NPU 추론]`** — `PushT · seed 42` *(관측 해시 일치)* · CPU **199스텝 성공** vs 기본 NPU **300스텝 실패 (최대 겹침 93.62%)** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-diffusion-cpu-cpu.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-diffusion-cpu-tt.mp4))
+
+![Diffusion Policy Fine-tuning 후 추론 CPU 199 성공 vs 기본 NPU 300 실패](media/divergent/06-diffusion-pusht-finetuned.webp)
+
+**⑦ MergeVLA `[Fine-tuning 후 추론 · TALL 병합 후 최종 투영층 NPU SGD 2회 동일 가중치]`** — `LIBERO Object · task 0 · seed 7 · 초기 0` *(관측 해시 일치)* · CPU **211스텝 성공** vs NPU **280스텝 실패** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-merge-3.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-merge-1.mp4))
+
+![MergeVLA Fine-tuning 후 추론 CPU 211 성공 vs NPU 280 실패](media/divergent/07-mergevla-finetuned.webp)
+
+**⑧ VLA-Adapter 96회 3경로 `[Fine-tuning 후 추론 · 액션 헤드 96회 학습 동일 체크포인트, 최종 896→7층만 전환]`** — `LIBERO Object · task 0 · 초기 0` *(관측 해시 일치)* · CPU **128성공** · 원본 NPU **156성공** vs FP32 포트 NPU **280실패** ([3경로 MP4](https://blackhole-vla-training.dla6415.chatgpt.site/clips/native/adapter-threeway.mp4))
+
+![VLA-Adapter 96회 3경로 대조](media/divergent/08-vla-adapter-96step-3way.webp)
+
+**⑨ VLA-Adapter 2회 합산 순서 `[Fine-tuning 후 추론 · 최종 출력층 CPU SGD 2회 동일 가중치 · 역전]`** — `LIBERO Object · task 0 · seed 7 · 초기 0` *(관측 해시 일치)* · CPU **280실패** vs NPU **131성공** · CPU 쌍별합산 **131성공** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-cpu.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-npu.mp4) · [CPU 쌍별합산 MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-cpu-tree.mp4))
+
+![VLA-Adapter 2회 합산 순서 CPU 280 실패 vs NPU 131 성공 vs CPU 쌍별합산 131 성공](media/divergent/09-vla-adapter-2step-sumorder.webp)
+
+**⑩ MAPush 상위 정책 `[RL 학습 후 추론 · NPU RL 학습 완료 동일 체크포인트]`** — `Isaac Gym CPU PhysX · seed 2026 · 2번 환경` · CPU **7,524스텝 성공** vs NPU **8,002스텝 시간 초과** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/mapush-cpu.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/mapush-npu.mp4))
+
+![MAPush 상위 정책 RL 학습 후 추론 CPU 7524 성공 vs NPU 8002 실패](media/divergent/10-mapush-upper-rl.webp)
+
+**⑪ decPLM 2 kg 운반 `[RL 학습 후 추론 · CPU RL 학습 완료 동일 체크포인트]`** — `Isaac Gym CPU PhysX · 14초 운반 · seed 42102` *(관측 해시 일치)* · CPU **들기·이동 성공 (9.00초)** vs NPU **바닥 재접촉 실패 (4.46초)** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/decplm-cpu.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/decplm-npu.mp4))
+
+![decPLM 42102 RL 학습 후 추론 CPU 9.00s 성공 vs NPU 4.46s 실패](media/divergent/11-decplm-42102-rl.webp)
 
 ### 동일 결과 대조 인라인 영상 (양쪽 성공 · 양쪽 실패 — 15편)
 
@@ -422,7 +485,7 @@ cd tenstorrent-robotics-workspace
 |---|---:|---|
 | [`docs/`](docs) | 4파일 | [`reproduce.md`](docs/reproduce.md)(CPU·Blackhole 재현 가이드) · [`rollout-videos.md`](docs/rollout-videos.md)(**22종 전 모델 rollout 영상 473편 전체 카탈로그**) · [`changh95-ports.md`](docs/changh95-ports.md)(`changh95`에서 가져온 4종 대조) · [`server-handoff.md`](docs/server-handoff.md)(서버 없이 전체 복원 안내) |
 | [`experiments/`](experiments) | 9폴더 (1,285파일) | [`fp32-nov29/`](experiments/fp32-nov29)(508: `mid`, `upper`, `decplm`, `policies-b/c`, `tasks`, `kernel-audit`, `kernel-survey`, `latency-x8`) · [`port-nov30/`](experiments/port-nov30)(280: `threeway`, `device-only-kernels`, `demo`, `expert`, `openrl`, `regression`) · [`marl-nov25/`](experiments/marl-nov25)(140) · [`vla7/`](experiments/vla7)(105) · [`rdt2-assets/`](experiments/rdt2-assets)(94) · [`marl-nov27/`](experiments/marl-nov27)(88: `adam_control/fixed_adam.py`) · [`vla-web-replays/`](experiments/vla-web-replays)(63) · [`rdt-paper-cpu/`](experiments/rdt-paper-cpu)(4) · [`ttest-fresh/`](experiments/ttest-fresh)(3) |
-| [`media/`](media) | 3파일 | [`mapush-seed0-env2.mp4`](media/mapush-seed0-env2.mp4) · [`decplm-cpu--cpu-42100.mp4`](media/decplm-cpu--cpu-42100.mp4) · [`decplm-tt-xla--tt-xla-42100.mp4`](media/decplm-tt-xla--tt-xla-42100.mp4) |
+| [`media/`](media) | 14파일 | 원본 MP4 3편([`mapush-seed0-env2.mp4`](media/mapush-seed0-env2.mp4) · [`decplm-cpu--cpu-42100.mp4`](media/decplm-cpu--cpu-42100.mp4) · [`decplm-tt-xla--tt-xla-42100.mp4`](media/decplm-tt-xla--tt-xla-42100.mp4)) + [`divergent/`](media/divergent)(CPU↔NPU 성패 분기 좌·우 병렬 애니메이션 WebP 11편) |
 | [`patches/`](patches) | 18파일 | [`tt-metal-36dc937/`](patches/tt-metal-36dc937/local_changes.patch)(2) · [`tt-metal-825e70b/openvla-pi0.patch`](patches/tt-metal-825e70b/openvla-pi0.patch) · [`workspace/state/rdt2/metal-runtime-36dc937/`](patches/workspace/state/rdt2/metal-runtime-36dc937)(Qwen2.5-VL·TTML 13개 패치) · [decPLM rewards 패치](patches/workspace/workspace/Decentralized-Pinch-Lift-Move/drail_extensions/drail_extensions/research_bikram/mdp/rewards.py.patch) · [RDT2 train.py 패치](patches/workspace/workspace/RDT2/train.py.patch) |
 | [`reports/`](reports) | 25파일 | 핵심 비교·수치([`model-comparison.csv`](reports/model-comparison.csv), [`model-metrics.csv`](reports/model-metrics.csv), [`rdt2-measurements.csv.gz`](reports/rdt2-measurements.csv.gz), [`mapush-pcie-x8-latency.csv`](reports/mapush-pcie-x8-latency.csv), [`mapush-adam-epochs.csv`](reports/mapush-adam-epochs.csv)), 영상 메타([`rollout-videos.csv`](reports/rollout-videos.csv), [`marl-videos.csv`](reports/marl-videos.csv)), 재현/행동 아카이브([`reproduction-checks.json`](reports/reproduction-checks.json), [`act-actions.json.gz`](reports/act-actions.json.gz), [`act-aloha-seed42.json`](reports/act-aloha-seed42.json), [`pusht-seed42.json`](reports/pusht-seed42.json), [`libero-actions.json.gz`](reports/libero-actions.json.gz), [`flow-hammer.json.gz`](reports/flow-hammer.json.gz), [`mapush-terminal-records.json.gz`](reports/mapush-terminal-records.json.gz), [`decplm-physx-measurements.json.gz`](reports/decplm-physx-measurements.json.gz), [`vla-layer-observations.npz`](reports/vla-layer-observations.npz), [`vla-layer-references.json`](reports/vla-layer-references.json), [`vla-rft-entry-20261124.txt`](reports/vla-rft-entry-20261124.txt)), changh95/환경([`changh95-comparison.json`](reports/changh95-comparison.json), [`changh95-local-actions.npz`](reports/changh95-local-actions.npz), [`server-environment.json`](reports/server-environment.json), [`server-handoff-verification.json`](reports/server-handoff-verification.json)), RDT2 검토([`rdt2-qwen-review/`](reports/rdt2-qwen-review/ISSUE_REPORT_ko.txt) 3파일) |
 | [`scripts/`](scripts) | 19파일 | [`reproduce.sh`](scripts/reproduce.sh) · [`pusht.py`](scripts/pusht.py) · [`act_aloha.py`](scripts/act_aloha.py) · [`libero_replay.py`](scripts/libero_replay.py) · [`flow_replay.py`](scripts/flow_replay.py) · [`flow-replay.sh`](scripts/flow-replay.sh) · [`marl_scores.py`](scripts/marl_scores.py) · [`vla_gradients.py`](scripts/vla_gradients.py) · [`check_changh95.py`](scripts/check_changh95.py) · [`verify_videos.py`](scripts/verify_videos.py) · [`tt_devices.py`](scripts/tt_devices.py) · [`policy_assets.py`](scripts/policy_assets.py) · [`restore_jepa_checkpoint.py`](scripts/restore_jepa_checkpoint.py) · [`setup-{flow,libero,policy,scores,tt}.sh`](scripts) · [`policy-requirements.txt`](scripts/policy-requirements.txt) |
