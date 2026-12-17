@@ -22,9 +22,9 @@
 
 1. [Tenstorrent(Blackhole)에서 부족한 점 · 한계 총정리](#1-tenstorrentblackhole에서-부족한-점--한계-총정리)
    - [연산 · 커널별 미지원 · 오류 · 무음 CPU 폴백 상세표](#연산--커널별-미지원--오류--무음-cpu-폴백-상세표)
-2. [Rollout 영상 바로 보기 (CPU↔NPU 분기 12건 · 인라인 16편 · 전 모델 473편)](#2-rollout-영상-16편-바로-보기)
-   - [동일 환경·초기 상태 기준 CPU vs NPU 성패 분기 사례 (순수 추론 4건 · Fine-tuning/RL 8건)](#대표-영상--동일-환경초기-상태-기준-cpu-vs-npu-성패-분기-사례)
-   - [동일 결과 대조 인라인 영상 (15편)](#동일-결과-대조-인라인-영상-양쪽-성공--양쪽-실패--15편)
+2. [Rollout 영상 바로 보기 (CPU↔NPU 분기 11건 즉시 재생 · 인라인 MP4 16편 · 전 모델 473편)](#2-rollout-영상-16편-바로-보기)
+   - [동일 환경·초기 상태 기준 CPU vs NPU 성패 분기 사례 (CPU 성공·NPU 실패 8건 · 역전 3건)](#대표-영상--동일-환경초기-상태-기준-cpu-vs-npu-성패-분기-사례)
+   - [추가 인라인 MP4 영상 (클릭 재생 — 16편)](#추가-인라인-mp4-영상-클릭-재생--16편)
    - [22종 전 모델 Rollout 영상 즉시 보기](#22종-전-모델-rollout-영상-즉시-보기-총-473편-중-대표-링크)
 3. [모델별 포팅 코드와 실측 결과 (21종)](#3-모델별-포팅-코드와-실측-결과-21종)
 4. [포팅 중 수정한 코드와 업스트림 패치](#4-포팅-중-수정한-코드와-업스트림-패치)
@@ -89,31 +89,25 @@ CPU와 NPU의 성패가 실제로 갈린 대표 분기 사례를 맨 앞에 배�
 
 아래 사례는 모두 **동일한 시뮬레이터·태스크·초기 상태(초기 관측 SHA-256 일치)**와 **동일한 가중치(체크포인트)**에서 추론 장치(CPU vs NPU)만 바꿨을 때 성공·실패가 갈린 케이스입니다. 각 항목에 **순수 추론(fine-tuning 없음)**인지 **Fine-tuning / RL 학습 후 추론**인지 구분해 적었습니다.
 
-**① MAPush · 다중 로봇 협동 밀기 (CPU 실패 vs NPU 성공 · 역전)**
-- **실험 구분:** **RL 학습 후 추론 비교** (CPU에서 FP32 RL 학습을 마친 **동일 체크포인트**를 CPU와 Blackhole FP32로 각각 추론)
-- **동일 환경·초기 상태:** Isaac Gym CPU PhysX · 저자 300환경 · seed 0 · env 2 (초기 상태 해시 일치) — 위 CPU **1,002스텝 시간 초과**, 아래 Blackhole FP32 **967스텝 성공** *(전체 300개 초기 상태에서는 CPU 169/300, NPU 159/300)*. ([영상 생성 코드](experiments/fp32-nov29/mid/paired_video.py) · [원본 MP4](media/mapush-seed0-env2.mp4))
-
-https://github.com/user-attachments/assets/73536af9-f933-4542-8aa7-bf1c46d99eb0
-
 #### 동일 환경·가중치 기준 CPU 성공 ↔ NPU 실패 (및 역전) 분기 사례 비교
 
-| 모델 | 실험 구분 (순수 추론 / Fine-tuning) | 동일 환경 · 초기 상태 | CPU 결과 | NPU 결과 | 바로 재생 MP4 |
-|---|---|---|---|---|---|
-| **OpenVLA 7B** | **순수 추론** (공개 Spatial 7B 가중치 · fine-tuning 없음) | LIBERO Spatial · seed 7 · 초기 0 *(관측 해시 일치)* | **성공** (77스텝) | **실패** (250스텝 · 전체 TTNN) | [CPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/openrl-openvla-hf.mp4) · [NPU 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/openrl-openvla-native.mp4) |
-| **VLA-JEPA** | **순수 추론** (공개 LIBERO 가중치 · fine-tuning 없음) | LIBERO Goal · task 1 · seed 7 · 초기 1 | **성공** (167스텝) | **실패** (300스텝) | [CPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/extra-jepa-cpu-libero_goal.mp4) · [NPU 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/extra-jepa-tt-libero_goal.mp4) |
-| **MAPush** (중간 정책) | **순수 추론** (저자 공개 가중치 · fine-tuning 없음) | Isaac Gym CPU PhysX · 저자 300환경 · seed 0 · env 2 | **실패** (1,002스텝) | **성공** (856스텝 · 역전) | [CPU 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-author-cpu-seed0-env2.mp4) · [NPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-author-tt-seed0-env2.mp4) |
-| **decPLM** (2 kg 운반) | **순수 추론** (저자 공개 가중치 · fine-tuning 없음) | Isaac Gym CPU PhysX · 14초 운반 · seed 42101 *(관측 해시 일치)* | **실패** (최장 들기 4.90초) | **성공** (최장 들기 9.00초 · 역전) | [CPU 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-decplm-pretrained-cpu-42101.mp4) · [NPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-decplm-pretrained-tt-42101.mp4) |
-| **ACT** | **Fine-tuning 후 추론** (출력층 7,182파라미터 CPU SGD 2회 · 동일 학습 가중치) | ALOHA Transfer Cube · seed 0 *(관측 해시 일치)* | **성공** (259스텝) | **실패** (300스텝) | [CPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-act-cpu-cpu.mp4) · [NPU 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-act-cpu-tt.mp4) |
-| **Diffusion Policy** | **Fine-tuning 후 추론** (최종 1×1 Conv1d CPU SGD 2회 · 동일 학습 가중치, 기본 NPU 추론) | PushT · seed 42 *(관측 해시 일치)* | **성공** (199스텝) | **실패** (300스텝 · 최대 겹침 93.62%) | [CPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-diffusion-cpu-cpu.mp4) · [NPU 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-diffusion-cpu-tt.mp4) |
-| **MergeVLA** | **Fine-tuning 후 추론** (TALL 병합 후 최종 투영층 NPU SGD 2회 · 동일 학습 가중치) | LIBERO Object · task 0 · seed 7 · 초기 0 *(관측 해시 일치)* | **성공** (211스텝) | **실패** (280스텝) | [CPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-merge-3.mp4) · [NPU 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-merge-1.mp4) |
-| **VLA-Adapter** (96회 3경로) | **Fine-tuning 후 추론** (액션 헤드 96회 학습 · 동일 체크포인트, 최종 896→7층만 전환) | LIBERO Object · task 0 · 초기 0 *(관측 해시 일치)* | **성공** (128스텝) | 원본층 **성공**(156) / FP32 포트 **실패**(280) | [3경로 비교 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/native/adapter-threeway.mp4) |
-| **VLA-Adapter** (2회 합산 순서) | **Fine-tuning 후 추론** (최종 출력층 CPU SGD 2회 · 동일 학습 가중치, 합산 순서만 차이) | LIBERO Object · task 0 · seed 7 · 초기 0 *(관측 해시 일치)* | **실패** (280스텝) | **성공** (131스텝 · 역전, CPU 쌍별합산도 131성공) | [CPU 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-cpu.mp4) · [NPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-npu.mp4) · [CPU 쌍별합산](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-cpu-tree.mp4) |
-| **MAPush** (상위 정책) | **RL 학습 후 추론** (NPU RL 학습 완료 동일 체크포인트로 교차 추론) | Isaac Gym CPU PhysX · 상위 정책 · seed 2026 · 2번 환경 | **성공** (7,524스텝) | **실패** (8,002스텝 시간 초과) | [CPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/mapush-cpu.mp4) · [NPU 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/mapush-npu.mp4) |
-| **decPLM** (2 kg 운반) | **RL 학습 후 추론** (CPU RL 학습 완료 동일 체크포인트로 교차 추론) | Isaac Gym CPU PhysX · 14초 운반 · seed 42102 *(관측 해시 일치)* | **성공** (들기·이동 유지, 9.00초) | **실패** (바닥 재접촉, 4.46초) | [CPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/decplm-cpu.mp4) · [NPU 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/decplm-npu.mp4) |
+| 구분 | 모델 | 실험 구분 (순수 추론 / Fine-tuning) | 동일 환경 · 초기 상태 | CPU 결과 | NPU 결과 | 원본 MP4 |
+|---|---|---|---|---|---|---|
+| CPU 성공 · NPU 실패 | **① OpenVLA 7B** | **순수 추론** (공개 Spatial 7B 가중치 · fine-tuning 없음) | LIBERO Spatial · seed 7 · 초기 0 *(관측 해시 일치)* | **성공** (77스텝) | **실패** (250스텝 · 전체 TTNN) | [CPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/openrl-openvla-hf.mp4) · [NPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/openrl-openvla-native.mp4) |
+| CPU 성공 · NPU 실패 | **② VLA-JEPA** | **순수 추론** (공개 LIBERO 가중치 · fine-tuning 없음) | LIBERO Goal · task 1 · seed 7 · 초기 1 | **성공** (167스텝) | **실패** (300스텝) | [CPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/extra-jepa-cpu-libero_goal.mp4) · [NPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/extra-jepa-tt-libero_goal.mp4) |
+| CPU 성공 · NPU 실패 | **③ ACT** | **Fine-tuning 후 추론** (출력층 7,182파라미터 CPU SGD 2회 · 동일 학습 가중치) | ALOHA Transfer Cube · seed 0 *(관측 해시 일치)* | **성공** (259스텝) | **실패** (300스텝) | [CPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-act-cpu-cpu.mp4) · [NPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-act-cpu-tt.mp4) |
+| CPU 성공 · NPU 실패 | **④ Diffusion Policy** | **Fine-tuning 후 추론** (최종 1×1 Conv1d CPU SGD 2회 · 동일 학습 가중치, 기본 NPU 추론) | PushT · seed 42 *(관측 해시 일치)* | **성공** (199스텝) | **실패** (300스텝 · 최대 겹침 93.62%) | [CPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-diffusion-cpu-cpu.mp4) · [NPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-diffusion-cpu-tt.mp4) |
+| CPU 성공 · NPU 실패 | **⑤ MergeVLA** | **Fine-tuning 후 추론** (TALL 병합 후 최종 투영층 NPU SGD 2회 · 동일 학습 가중치) | LIBERO Object · task 0 · seed 7 · 초기 0 *(관측 해시 일치)* | **성공** (211스텝) | **실패** (280스텝) | [CPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-merge-3.mp4) · [NPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-merge-1.mp4) |
+| CPU 성공 · NPU 실패 | **⑥ VLA-Adapter** (96회 3경로) | **Fine-tuning 후 추론** (액션 헤드 96회 학습 · 동일 체크포인트, 최종 896→7층만 전환) | LIBERO Object · task 0 · 초기 0 *(관측 해시 일치)* | **성공** (128스텝) | 원본층 **성공**(156) / FP32 포트 **실패**(280) | [3경로 MP4](https://blackhole-vla-training.dla6415.chatgpt.site/clips/native/adapter-threeway.mp4) |
+| CPU 성공 · NPU 실패 | **⑦ MAPush** (상위 정책) | **RL 학습 후 추론** (NPU RL 학습 완료 동일 체크포인트로 교차 추론) | Isaac Gym CPU PhysX · 상위 정책 · seed 2026 · 2번 환경 | **성공** (7,524스텝) | **실패** (8,002스텝 시간 초과) | [CPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/mapush-cpu.mp4) · [NPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/mapush-npu.mp4) |
+| CPU 성공 · NPU 실패 | **⑧ decPLM** (2 kg 운반) | **RL 학습 후 추론** (CPU RL 학습 완료 동일 체크포인트로 교차 추론) | Isaac Gym CPU PhysX · 14초 운반 · seed 42102 *(관측 해시 일치)* | **성공** (들기·이동 유지, 9.00초) | **실패** (바닥 재접촉, 4.46초) | [CPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/decplm-cpu.mp4) · [NPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/decplm-npu.mp4) |
+| **역전 (CPU 실패 · NPU 성공)** | **⑨ MAPush** (중간 정책) | **순수 추론** (저자 공개 가중치 · fine-tuning 없음) | Isaac Gym CPU PhysX · 저자 300환경 · seed 0 · env 2 | **실패** (1,002스텝) | **성공** (856스텝) | [CPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-author-cpu-seed0-env2.mp4) · [NPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-author-tt-seed0-env2.mp4) |
+| **역전 (CPU 실패 · NPU 성공)** | **⑩ decPLM** (2 kg 운반) | **순수 추론** (저자 공개 가중치 · fine-tuning 없음) | Isaac Gym CPU PhysX · 14초 운반 · seed 42101 *(관측 해시 일치)* | **실패** (최장 들기 4.90초) | **성공** (최장 들기 9.00초) | [CPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-decplm-pretrained-cpu-42101.mp4) · [NPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-decplm-pretrained-tt-42101.mp4) |
+| **역전 (CPU 실패 · NPU 성공)** | **⑪ VLA-Adapter** (2회 합산 순서) | **Fine-tuning 후 추론** (최종 출력층 CPU SGD 2회 · 동일 학습 가중치, 합산 순서만 차이) | LIBERO Object · task 0 · seed 7 · 초기 0 *(관측 해시 일치)* | **실패** (280스텝) | **성공** (131스텝 · CPU 쌍별합산도 131성공) | [CPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-cpu.mp4) · [NPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-npu.mp4) · [쌍별합산](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-cpu-tree.mp4) |
 
-> 아래에서 위 **11개 분기 사례 전부**를 GitHub 페이지 안에서 클릭 없이 **좌·우(CPU vs NPU) 병렬 재생 애니메이션**으로 바로 볼 수 있으며, 원본 MP4 컨트롤러 재생은 각 항목의 MP4 링크 또는 [Hugging Face 데이터셋 카드](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results#rollout-영상-바로-보기)에서 열 수 있습니다. (Diffusion Policy의 경우 최종 Conv1d를 별도 FP32 포트로 교체하면 아래 인라인 영상처럼 양쪽 모두 199스텝 성공으로 회복됩니다.)
+> 아래에서 위 **11개 분기 사례 전부**를 **CPU 성공 · NPU 실패 (8건)**와 **역전 사례 · CPU 실패 · NPU 성공 (3건)**으로 나누어 GitHub 페이지 안에서 클릭 없이 바로 볼 수 있습니다. 원본 MP4 컨트롤러 재생은 각 항목의 MP4 링크 또는 [Hugging Face 데이터셋 카드](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results#rollout-영상-바로-보기)에서 열 수 있습니다. (Diffusion Policy는 최종 Conv1d를 별도 FP32 포트로 교체하면 아래 추가 MP4처럼 양쪽 199스텝 성공으로 회복됩니다.)
 
-#### 순수 추론 분기 영상 바로 보기 (4건 · Fine-tuning 없음 · 동일 공개 가중치·환경·초기 상태)
+#### A. CPU 성공 · NPU 실패 사례 바로 보기 (8건)
 
 **① OpenVLA 7B `[순수 추론 · 공개 Spatial 7B 가중치]`** — `LIBERO Spatial · seed 7 · 초기 0` *(관측 해시 일치)* · CPU **77스텝 성공** vs 전체 TTNN NPU **250스텝 실패** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/openrl-openvla-hf.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/openrl-openvla-native.mp4))
 
@@ -123,45 +117,45 @@ https://github.com/user-attachments/assets/73536af9-f933-4542-8aa7-bf1c46d99eb0
 
 ![VLA-JEPA 순수 추론 CPU 167 성공 vs NPU 300 실패](media/divergent/02-vla-jepa-inference.webp)
 
-**③ MAPush 중간 정책 `[순수 추론 · 저자 공개 가중치 · 역전]`** — `Isaac Gym CPU PhysX · 저자 300환경 · seed 0 · env 2` · CPU **1,002스텝 실패** vs NPU **856스텝 성공** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-author-cpu-seed0-env2.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-author-tt-seed0-env2.mp4))
-
-![MAPush 순수 추론 CPU 1002 실패 vs NPU 856 성공](media/divergent/03-mapush-mid-inference.webp)
-
-**④ decPLM 2 kg 운반 `[순수 추론 · 저자 공개 가중치 · 역전]`** — `Isaac Gym CPU PhysX · 14초 운반 · seed 42101` *(관측 해시 일치)* · CPU **실패 (최장 들기 4.90초)** vs NPU **성공 (최장 들기 9.00초)** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-decplm-pretrained-cpu-42101.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-decplm-pretrained-tt-42101.mp4))
-
-![decPLM 순수 추론 CPU 4.90s 실패 vs NPU 9.00s 성공](media/divergent/04-decplm-42101-inference.webp)
-
-#### Fine-tuning · RL 학습 후 추론 분기 영상 바로 보기 (7건 · 동일 학습 가중치·환경·초기 상태)
-
-**⑤ ACT `[Fine-tuning 후 추론 · 출력층 7,182파라미터 CPU SGD 2회 동일 가중치]`** — `ALOHA Transfer Cube · seed 0` *(관측 해시 일치)* · CPU **259스텝 성공** vs NPU **300스텝 실패** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-act-cpu-cpu.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-act-cpu-tt.mp4))
+**③ ACT `[Fine-tuning 후 추론 · 출력층 7,182파라미터 CPU SGD 2회 동일 가중치]`** — `ALOHA Transfer Cube · seed 0` *(관측 해시 일치)* · CPU **259스텝 성공** vs NPU **300스텝 실패** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-act-cpu-cpu.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-act-cpu-tt.mp4))
 
 ![ACT Fine-tuning 후 추론 CPU 259 성공 vs NPU 300 실패](media/divergent/05-act-seed0-finetuned.webp)
 
-**⑥ Diffusion Policy `[Fine-tuning 후 추론 · 최종 1×1 Conv1d CPU SGD 2회 동일 가중치, 기본 NPU 추론]`** — `PushT · seed 42` *(관측 해시 일치)* · CPU **199스텝 성공** vs 기본 NPU **300스텝 실패 (최대 겹침 93.62%)** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-diffusion-cpu-cpu.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-diffusion-cpu-tt.mp4))
+**④ Diffusion Policy `[Fine-tuning 후 추론 · 최종 1×1 Conv1d CPU SGD 2회 동일 가중치, 기본 NPU 추론]`** — `PushT · seed 42` *(관측 해시 일치)* · CPU **199스텝 성공** vs 기본 NPU **300스텝 실패 (최대 겹침 93.62%)** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-diffusion-cpu-cpu.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-diffusion-cpu-tt.mp4))
 
 ![Diffusion Policy Fine-tuning 후 추론 CPU 199 성공 vs 기본 NPU 300 실패](media/divergent/06-diffusion-pusht-finetuned.webp)
 
-**⑦ MergeVLA `[Fine-tuning 후 추론 · TALL 병합 후 최종 투영층 NPU SGD 2회 동일 가중치]`** — `LIBERO Object · task 0 · seed 7 · 초기 0` *(관측 해시 일치)* · CPU **211스텝 성공** vs NPU **280스텝 실패** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-merge-3.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-merge-1.mp4))
+**⑤ MergeVLA `[Fine-tuning 후 추론 · TALL 병합 후 최종 투영층 NPU SGD 2회 동일 가중치]`** — `LIBERO Object · task 0 · seed 7 · 초기 0` *(관측 해시 일치)* · CPU **211스텝 성공** vs NPU **280스텝 실패** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-merge-3.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-merge-1.mp4))
 
 ![MergeVLA Fine-tuning 후 추론 CPU 211 성공 vs NPU 280 실패](media/divergent/07-mergevla-finetuned.webp)
 
-**⑧ VLA-Adapter 96회 3경로 `[Fine-tuning 후 추론 · 액션 헤드 96회 학습 동일 체크포인트, 최종 896→7층만 전환]`** — `LIBERO Object · task 0 · 초기 0` *(관측 해시 일치)* · CPU **128성공** · 원본 NPU **156성공** vs FP32 포트 NPU **280실패** ([3경로 MP4](https://blackhole-vla-training.dla6415.chatgpt.site/clips/native/adapter-threeway.mp4))
+**⑥ VLA-Adapter 96회 3경로 `[Fine-tuning 후 추론 · 액션 헤드 96회 학습 동일 체크포인트, 최종 896→7층만 전환]`** — `LIBERO Object · task 0 · 초기 0` *(관측 해시 일치)* · CPU **128성공** · 원본 NPU **156성공** vs FP32 포트 NPU **280실패** ([3경로 MP4](https://blackhole-vla-training.dla6415.chatgpt.site/clips/native/adapter-threeway.mp4))
 
 ![VLA-Adapter 96회 3경로 대조](media/divergent/08-vla-adapter-96step-3way.webp)
 
-**⑨ VLA-Adapter 2회 합산 순서 `[Fine-tuning 후 추론 · 최종 출력층 CPU SGD 2회 동일 가중치 · 역전]`** — `LIBERO Object · task 0 · seed 7 · 초기 0` *(관측 해시 일치)* · CPU **280실패** vs NPU **131성공** · CPU 쌍별합산 **131성공** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-cpu.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-npu.mp4) · [CPU 쌍별합산 MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-cpu-tree.mp4))
-
-![VLA-Adapter 2회 합산 순서 CPU 280 실패 vs NPU 131 성공 vs CPU 쌍별합산 131 성공](media/divergent/09-vla-adapter-2step-sumorder.webp)
-
-**⑩ MAPush 상위 정책 `[RL 학습 후 추론 · NPU RL 학습 완료 동일 체크포인트]`** — `Isaac Gym CPU PhysX · seed 2026 · 2번 환경` · CPU **7,524스텝 성공** vs NPU **8,002스텝 시간 초과** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/mapush-cpu.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/mapush-npu.mp4))
+**⑦ MAPush 상위 정책 `[RL 학습 후 추론 · NPU RL 학습 완료 동일 체크포인트]`** — `Isaac Gym CPU PhysX · seed 2026 · 2번 환경` · CPU **7,524스텝 성공** vs NPU **8,002스텝 시간 초과** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/mapush-cpu.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/mapush-npu.mp4))
 
 ![MAPush 상위 정책 RL 학습 후 추론 CPU 7524 성공 vs NPU 8002 실패](media/divergent/10-mapush-upper-rl.webp)
 
-**⑪ decPLM 2 kg 운반 `[RL 학습 후 추론 · CPU RL 학습 완료 동일 체크포인트]`** — `Isaac Gym CPU PhysX · 14초 운반 · seed 42102` *(관측 해시 일치)* · CPU **들기·이동 성공 (9.00초)** vs NPU **바닥 재접촉 실패 (4.46초)** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/decplm-cpu.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/decplm-npu.mp4))
+**⑧ decPLM 2 kg 운반 `[RL 학습 후 추론 · CPU RL 학습 완료 동일 체크포인트]`** — `Isaac Gym CPU PhysX · 14초 운반 · seed 42102` *(관측 해시 일치)* · CPU **들기·이동 성공 (9.00초)** vs NPU **바닥 재접촉 실패 (4.46초)** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/decplm-cpu.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/decplm-npu.mp4))
 
 ![decPLM 42102 RL 학습 후 추론 CPU 9.00s 성공 vs NPU 4.46s 실패](media/divergent/11-decplm-42102-rl.webp)
 
-### 동일 결과 대조 인라인 영상 (양쪽 성공 · 양쪽 실패 — 15편)
+#### B. 역전 사례 · CPU 실패 · NPU 성공 바로 보기 (3건)
+
+**⑨ MAPush 중간 정책 `[순수 추론 · 저자 공개 가중치]`** — `Isaac Gym CPU PhysX · 저자 300환경 · seed 0 · env 2` · CPU **1,002스텝 실패** vs NPU **856스텝 성공** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-author-cpu-seed0-env2.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-author-tt-seed0-env2.mp4))
+
+![MAPush 순수 추론 CPU 1002 실패 vs NPU 856 성공](media/divergent/03-mapush-mid-inference.webp)
+
+**⑩ decPLM 2 kg 운반 `[순수 추론 · 저자 공개 가중치]`** — `Isaac Gym CPU PhysX · 14초 운반 · seed 42101` *(관측 해시 일치)* · CPU **실패 (최장 들기 4.90초)** vs NPU **성공 (최장 들기 9.00초)** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-decplm-pretrained-cpu-42101.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/marl-decplm-pretrained-tt-42101.mp4))
+
+![decPLM 순수 추론 CPU 4.90s 실패 vs NPU 9.00s 성공](media/divergent/04-decplm-42101-inference.webp)
+
+**⑪ VLA-Adapter 2회 합산 순서 `[Fine-tuning 후 추론 · 최종 출력층 CPU SGD 2회 동일 가중치]`** — `LIBERO Object · task 0 · seed 7 · 초기 0` *(관측 해시 일치)* · CPU **280실패** vs NPU **131성공** · CPU 쌍별합산 **131성공** ([CPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-cpu.mp4) · [NPU MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-npu.mp4) · [CPU 쌍별합산 MP4](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-cpu-tree.mp4))
+
+![VLA-Adapter 2회 합산 순서 CPU 280 실패 vs NPU 131 성공 vs CPU 쌍별합산 131 성공](media/divergent/09-vla-adapter-2step-sumorder.webp)
+
+### 추가 인라인 MP4 영상 (클릭 재생 — 16편)
 
 <details>
 <summary><strong>Diffusion Policy · PushT — 양쪽 모두 199스텝 성공 (1편)</strong></summary>
@@ -260,6 +254,15 @@ https://github.com/user-attachments/assets/38827ecc-2d9f-4aa7-8f86-9ec542b78a15
 **NPU 학습 · NPU 정책 평가** ([`media/decplm-tt-xla--tt-xla-42100.mp4`](media/decplm-tt-xla--tt-xla-42100.mp4))
 
 https://github.com/user-attachments/assets/51630eed-96b6-46b4-a0f6-994eb2e16915
+
+</details>
+
+<details>
+<summary><strong>MAPush · 다중 로봇 협동 밀기 — CPU RL 학습 체크포인트 시드 0 환경 2 (CPU 1,002실패 vs NPU 967성공 · 1편)</strong></summary>
+
+CPU에서 FP32 RL 학습을 마친 **동일 체크포인트**와 동일 초기 상태(`Isaac Gym CPU PhysX · 저자 300환경 · seed 0 · env 2`)에서 위 CPU **1,002스텝 시간 초과**, 아래 Blackhole FP32 **967스텝 성공** *(전체 300개 초기 상태에서는 CPU 169/300, NPU 159/300)*. ([영상 생성 코드](experiments/fp32-nov29/mid/paired_video.py) · [원본 MP4](media/mapush-seed0-env2.mp4))
+
+https://github.com/user-attachments/assets/73536af9-f933-4542-8aa7-bf1c46d99eb0
 
 </details>
 
