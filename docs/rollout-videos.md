@@ -6,7 +6,6 @@
 - **공개 GitHub `media/` 직접 저장(3편):** [MAPush·decPLM 3편](https://github.com/dla020501/tenstorrent-robotics-workspace/tree/main/media) · [메타데이터(`marl-videos.csv`)](https://github.com/dla020501/tenstorrent-robotics-workspace/blob/main/reports/marl-videos.csv)
 - **실시간 호스팅 라이브 MP4(HTTP 200 검증 완료 457편):** `blackhole-vla-training`(112편) + `blackhole-vla-research-atlas`(345편)
 - **오프라인 전체 웹 영상 묶음(Hugging Face 고정 리비전):** [`handoff/rollout-evidence.zip`](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/resolve/c53086ffa0de43619e9139156b48d3258a710ba0/handoff/rollout-evidence.zip) (고유 93편 / 120경로)
-- **릴리스 아카이브 복원 전용 영상:** RDT2 ALOHA 600스텝(`workspace/workspace/ttest/rdt2-tenstorrent/results/rollout/rollout.mp4`, `experiments/rdt2-assets/.../rollout.mp4`) 및 SmolVLA 4칩 400회 에피소드(`workspace/workspace/outputs/eval_libero/`)는 비공개 백업 저장소에서 `python3 tools/restore.py <dst> --fetch --only <경로>`로 복원할 수 있습니다.
 
 ---
 

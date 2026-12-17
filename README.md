@@ -68,21 +68,39 @@
 
 ## 2. Rollout 영상 16편 바로 보기
 
-아래 16편은 GitHub 페이지에서 바로 재생됩니다. 영상별 조건과 SHA-256은 [VLA·조작 정책 13편](reports/rollout-videos.csv) 및 [MAPush·decPLM 3편](reports/marl-videos.csv)에서 확인할 수 있습니다.
+CPU와 NPU의 성패가 실제로 갈린 대표 분기 사례를 맨 앞에 배치했고, 아래에서 GitHub 인라인 16편과 22종 전 모델 473편의 영상을 모두 열람할 수 있습니다. GitHub 인라인 16편의 조건과 SHA-256은 [VLA·조작 정책 13편](reports/rollout-videos.csv) 및 [MAPush·decPLM 3편](reports/marl-videos.csv)에 있습니다.
 
-### 대표 영상 (바로 재생)
+### 대표 영상 · CPU vs NPU 성패가 갈린 분기 사례
 
-**① Diffusion Policy · PushT** — 왼쪽 CPU 원본, 오른쪽 마지막 Conv1d FP32 NPU 포트. 시드 42에서 양쪽 모두 **199스텝 성공(보상 1.0)**. ([NPU 코드](experiments/port-nov30/device-only-kernels/diffusion_bridge/worker.py) · [재현 코드](scripts/pusht.py))
-
-https://github.com/user-attachments/assets/44eb2a6b-96ea-4a2b-98ad-ed6666d6a40e
-
-**② MAPush · 다중 로봇 협동 밀기** — 위 CPU 평가(1,002스텝 시간 초과), 아래 Blackhole FP32 평가(967스텝 성공). 결과가 갈린 시드 0 환경 2 사례이며, 전체 300개 초기 상태에서는 CPU **169/300**, NPU **159/300**입니다. ([영상 생성 코드](experiments/fp32-nov29/mid/paired_video.py) · [원본 MP4](media/mapush-seed0-env2.mp4))
+**① MAPush · 다중 로봇 협동 밀기 (CPU 실패 vs NPU 성공)** — 위 CPU 평가(**1,002스텝 시간 초과**), 아래 Blackhole FP32 평가(**967스텝 성공**). 시드 0 환경 2 분기 사례이며, 전체 300개 초기 상태에서는 CPU **169/300**, NPU **159/300**입니다. ([영상 생성 코드](experiments/fp32-nov29/mid/paired_video.py) · [원본 MP4](media/mapush-seed0-env2.mp4))
 
 https://github.com/user-attachments/assets/73536af9-f933-4542-8aa7-bf1c46d99eb0
 
-### 모델별 전체 Rollout 영상 (14편)
+#### CPU 성공 ↔ NPU 실패 (및 역전) 핵심 분기 사례 바로 보기
 
-<details open>
+| 모델 · 조건 | CPU 결과 | NPU 결과 | 바로 재생 MP4 |
+|---|---|---|---|
+| **OpenVLA 7B** · 전체 정책 추론 | **성공** (77스텝) | **실패** (250스텝 · 전체 TTNN) | [CPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/openrl-openvla-hf.mp4) · [NPU 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/openrl-openvla-native.mp4) |
+| **VLA-JEPA** · LIBERO Goal task 1 | **성공** (167스텝) | **실패** (300스텝) | [CPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/extra-jepa-cpu-libero_goal.mp4) · [NPU 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/extra-jepa-tt-libero_goal.mp4) |
+| **VLA-Adapter** · 96회 3경로 대조 | **성공** (128스텝) | 원본층 **성공** (156) / FP32 포트 **실패** (280) | [3경로 비교 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/native/adapter-threeway.mp4) |
+| **VLA-Adapter** · 2회 합산 순서 대조 | **실패** (280스텝) | **성공** (131스텝) *(CPU 쌍별합산도 131성공)* | [CPU 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-cpu.mp4) · [NPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-npu.mp4) · [CPU 쌍별합산](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-cpu-tree.mp4) |
+| **MAPush 상위 정책** · 시드 2026 슬롯 1 | **성공** (7,524스텝) | **실패** (8,002스텝 시간 초과) | [CPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/mapush-cpu.mp4) · [NPU 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/mapush-npu.mp4) |
+| **decPLM** · 시드 42102 (동일 CPU 가중치) | **성공** (들기·이동 유지) | **실패** (바닥 재접촉) | [CPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/decplm-cpu.mp4) · [NPU 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/decplm-npu.mp4) |
+
+> 위 6개 분기 사례는 [Hugging Face 데이터셋 카드](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results#rollout-영상-바로-보기)에서 전부 **인라인 `<video>` 플레이어로 바로 재생**할 수 있습니다.
+
+### 동일 결과 대조 인라인 영상 (양쪽 성공 · 양쪽 실패 — 15편)
+
+<details>
+<summary><strong>Diffusion Policy · PushT — 양쪽 모두 199스텝 성공 (1편)</strong></summary>
+
+왼쪽 CPU 원본, 오른쪽 마지막 Conv1d FP32 NPU 포트. 시드 42에서 양쪽 모두 **199스텝 성공(보상 1.0)**. ([NPU 코드](experiments/port-nov30/device-only-kernels/diffusion_bridge/worker.py) · [재현 코드](scripts/pusht.py))
+
+https://github.com/user-attachments/assets/44eb2a6b-96ea-4a2b-98ad-ed6666d6a40e
+
+</details>
+
+<details>
 <summary><strong>π₀ · LIBERO Object — 같은 초기 상태에서 5개 경로 모두 성공 (5편)</strong></summary>
 
 - **코드:** [NPU 최종층 포트](experiments/port-nov30/threeway/openpi/rollout_device.py) · [closed-loop 평가](experiments/port-nov30/threeway/openpi/closed_loop.py)
@@ -177,7 +195,7 @@ https://github.com/user-attachments/assets/51630eed-96b6-46b4-a0f6-994eb2e16915
 
 > [!TIP]
 > **🤗 Hugging Face에서 바로 볼 수 있는 영상·아카이브:**
-> - [`rollouts/` 조작·VLA 영상 13편](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/tree/main/rollouts) — Hugging Face [데이터셋 카드](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results#rollout-영상-바로-보기)에서 **22종 전 모델 영상(43개 플레이어)을 인라인 `<video>`로 바로 재생**
+> - [`rollouts/` 조작·VLA 영상 13편](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/tree/main/rollouts) — Hugging Face [데이터셋 카드](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results#rollout-영상-바로-보기)에서 **22종 전 모델 영상(45개 플레이어)을 인라인 `<video>`로 바로 재생**
 > - [`reports/rollout-videos.csv`](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/reports/rollout-videos.csv) — 영상별 모델·스텝·성공 여부·프레임·길이·SHA-256·평가 조건
 > - [`handoff/rollout-evidence.zip`](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/resolve/c53086ffa0de43619e9139156b48d3258a710ba0/handoff/rollout-evidence.zip) — 웹 측정치 + 고유 영상 **93편(120경로)** 오프라인 일괄 다운로드
 
