@@ -18,7 +18,7 @@
 | [**Research Atlas (장비 판정)**](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/research-verdict) | 1,288 에피소드·커널 실측·×8 지연시간 기반 연구 장비 평가 보고서 |
 | [**복원 · 반납 문서**](docs/server-handoff.md) | [서버 없이 자료 복원하기](docs/server-handoff.md) · [전체 재현 안내](docs/reproduce.md) · [changh95 포트 비교](docs/changh95-ports.md) |
 
-**목차:** [1. Tenstorrent에서 부족한 점·한계 총정리](#1-tenstorrentblackhole에서-부족한-점--한계-총정리) · [2. Rollout 영상 16편 바로 보기](#2-rollout-영상-16편-바로-보기) · [3. 모델별 포팅 코드와 결과(21종)](#3-모델별-포팅-코드와-실측-결과-21종) · [4. 포팅 중 수정한 코드와 패치](#4-포팅-중-수정한-코드와-업스트림-패치) · [5. 학습 전후 rollout 개선 검증](#5-학습-후-rollout은-개선됐나) · [6. 21종 외 대규모 추가 실험](#6-21종-외-대규모-추가-실험-rdt2--vla-jepa--tt_isaac--tt_smolvla--td-mpc2) · [7. PCIe ×8 지연시간](#7-pcie-gen5-8-지연시간-실측) · [8. 직접 재현하기](#8-직접-재현하기) · [9. changh95 공개 포트 대조](#9-changh95-공개-포트와-실제-사용한-코드) · [10. 저장소 전체 디렉터리·파일 완전 맵](#10-저장소-전체-디렉터리-및-핵심-파일-완전-안내)
+**목차:** [1. Tenstorrent에서 부족한 점·한계 총정리](#1-tenstorrentblackhole에서-부족한-점--한계-총정리) · [2. Rollout 영상 16편 바로 보기](#2-rollout-영상-16편-바로-보기) · [3. 모델별 포팅 코드와 결과(21종)](#3-모델별-포팅-코드와-실측-결과-21종) · [4. 포팅 중 수정한 코드와 패치](#4-포팅-중-수정한-코드와-업스트림-패치) · [5. 학습 전후 rollout 개선 검증](#5-학습-후-rollout은-개선됐나) · [6. 21종 외 대규모 추가 실험](#6-21종-외-대규모-추가-실험-rdt2--vla-jepa--tt_isaac--tt_smolvla--td-mpc2) · [7. PCIe ×8 지연시간](#7-pcie-gen5-8-지연시간-실측) · [8. 직접 재현하기](#8-직접-재현하기) · [9. changh95에서 가져온 코드(4종)](#9-changh95-공개-포트에서-가져와-사용한-코드-4종) · [10. 저장소 전체 디렉터리·파일 완전 맵](#10-저장소-전체-디렉터리-및-핵심-파일-완전-안내)
 
 ---
 
@@ -36,6 +36,33 @@
 
 > [!NOTE]
 > **NPU 자체 문제와 분리해야 할 외부 의존성·원본 자산 이슈:** `flash_attn` 강제 import(GR00T N1.5, RL4VLA, VLA-RFT), Ray 장치 등록기 Blackhole 미인식(RLinf-VLA), Isaac Gym 카메라 CUDA 컨텍스트 오류(HumanVLA·MAPush), 업스트림 가중치 누락/404(DexVLA Stage 1 최종층, EdgeVLA S3 404, HumanVLA HSSD 401).
+
+### 연산 · 커널별 미지원 · 오류 · 무음 CPU 폴백 상세표
+
+`torch.nn` 52종 대조(`pytorch-cpu-npu-comparison`), 선형대수 22종([`kernel-survey/algebra`](experiments/fp32-nov29/kernel-survey/algebra/README.md)), 학습 커널 60케이스([`kernel-survey/training`](experiments/fp32-nov29/kernel-survey/training/README.md)), 영상 연산(`kernel-survey/vision`), ACT·TD-MPC2 커널 감사([`kernel-audit`](experiments/fp32-nov29/kernel-audit/conv/README.md))에서 확인한 개별 연산·커널 이슈입니다.
+
+| 영역 | 연산 · 커널 | 증상 · 확인된 원인 (버전 포함) | 우회 또는 수정 여부 |
+|---|---|---|---|
+| **활성화 · 풀링 (`pytorch-xla` / `tt-mlir`)** | `nn.ELU` · `nn.CELU` backward | `elu_backward`가 `is_result=False` 플래그를 누락해 입력을 출력으로 오인 → `x=-3`에서 CPU `0.049787` vs NPU **`-2.0`** (`CELU` 1.5 순전파 IR `alpha` 해시 누락 포함) | 로컬 ATen C++ 확장 패치로 통과 |
+| | `nn.SELU` backward | `xla_native_functions.yaml` `full_codegen`에만 등록되고 `autograd`에 누락 → **NPU 입력 기울기 `None`** | `AutogradXLA` 임시 등록 시 통과 |
+| | `nn.AvgPool2d` backward · `PadOp` | TT-MLIR `StableHLOToTTIROpPadOpConversionPattern` 좌표 열거 순서가 행 우선 flatten과 어긋남 → 4×4 기울기 CPU `0.5` vs NPU **`0.75`** | 로컬 lowering 우회 검증 |
+| **정규화 · 합성곱 · 선형** | `nn.LayerNorm` (ACT VAE) | `ttnn.batch_norm_training` lowering 시 배율·편향과 실행 통계 버퍼 공유 → 유한 입력 52,224개 전부가 비유한 출력, KL **`∞`** | FP32 쌍별 합산 LayerNorm으로 교체 |
+| | `nn.GroupNorm` (`[1,512,16]`) | 순전파 MAE `0.000961`이나 **scale 기울기 MAE `0.13155`** (CPU 기울기 평균 `3.122`) | 미수정 |
+| | `nn.Conv1d` · `nn.Conv2d` `dW` | TTNN reader index 버퍼 **132 B 요청 > 64 B 상한** 중단; 1×1 치환 후에도 L1(`1,395,968 B`) width-slicing 실패 | 1×1을 선형 투영+FP32 쌍별 합산으로 교체 |
+| | `nn.Linear` FP32 (PJRT 1.4.0) | `default`·`hifi4` 모두 7케이스 중 1건만 통과, `linear_b32_52_128` 가중치 기울기 최대차 `0.03428` | 정밀도 필요 시 FP32 벡터 곱·쌍별 합산 |
+| **Reduction · 미분 커널** | `sum` · `mean` (`reduce_op.cpp:136`) | `tt-metal` `use_sfpu_fp32_reduce`가 `AVG`·`MAX`만 포함하고 **`SUM`을 누락** → Adam 손실 최대 오차 `0.004702` | FP32 `slice_copy`·`add` 이진 합산 트리로 우회(`2.38×10⁻⁷`) |
+| | `torch.cumsum` (TT-XLA FP32) | 4확률 끝값 CPU `1.0` vs NPU `0.99951171875` → 역CDF 4,096샘플 중 **3개 인덱스 범위 이탈** | 순차 덧셈 또는 TTNN 0.82 네이티브 누적합 |
+| | `ttnn.prod_bw` · `ttnn.pow_bw` | TTNN 0.79.0에서 `prod_bw` 0 포함 행 무음 `0` 출력, `pow_bw`(`x²`) `x≤0`에서 `+∞` | **TTNN 0.82.0에서 1,024/1,024 수정 확인** |
+| | `ttnn.gelu_bw` (`FastLut`) | TTNN 0.82.0 BF16 순전파는 되나 전용 backward 커널 부재로 `TT_FATAL` 중단 | `Accurate` / `Tanh` 변형 사용 |
+| | `ttnn.moreh.norm_backward` (p=2) | TTNN 0.79/0.82 모두 **FP32 입력 거부** | BF16 입력 사용 |
+| **임베딩 · 어텐션 · 마스크** | `ttnn.embedding_bw` | TTNN 0.79/0.82에서 **FP32 기울기 거부**, BF16에서도 **길이 16 거부** | BF16 길이 32 패딩 + 더미 기울기 0 |
+| | 융합 SDPA (`ttnn` / `tt-train`) | Python TTNN은 **FP32 거부 및 backward 미노출**; C++ `tt-train` backward는 **`dropout=0`·동일 Q/K 길이** 필수 | 기본 TTNN matmul/softmax 조합으로 직접 구현 |
+| | 불리언 마스크 / 스칼라 승격 | `bool` 텐서 `- 1` 중단(SmolVLA); Python 스칼라가 StableHLO **FP64 비교 6개** 생성(MAPush) | `int64` 캐스팅 / FP32 텐서 상수 사용 |
+| **선형대수 · 제어 흐름 (PJRT 1.4.0)** | `svdvals` · JAX `while` 루프 | `stablehlo.while` 변환 미지원으로 컴파일 중단 (π₀·Octo 전체 그래프 포함) | 최종층/ScoreActor 분리 포팅 *(최신 `tt-mlir` 소스에 추가됐으나 미실측)* |
+| | `cholesky` · `solve` · `eigvalsh` · `slogdet` | `cholesky`/`solve`/다변량 정규 `log_prob`는 `stablehlo.reduce` 실패; `eigvalsh`/`slogdet`는 Shardy 튜플 오류 | 6×6 고정 차원 수동 전개 (폴백 0) |
+| | `cholesky_ex` · `solve_ex` · `qr` · `solve_triangular` | XLA 텐서를 반환하지만 실제로는 **호스트 CPU로 무음 폴백** | 6×6 삼각풀이 수동 전개(최대오차 `2.38×10⁻⁷`) |
+| **영상 증강 · 리사이즈** | `grid_sampler_2d/3d` · `roi_align` · `interpolate(bilinear, aa=True)` | Torch-XLA에서 **순전파·역전파 모두 CPU 무음 폴백** (`interpolate` bilinear/nearest는 **역전파만 CPU 폴백**) | TTNN 직접 호출 검토 |
+| | `ttnn.grid_sample` (TTNN 0.82) | **RGB 3채널 거부**(`TILE_WIDTH=32` 배수 필수), **`border`/`reflection` 패딩 거부**(`zeros`만 지원), **`nearest` 직접 호출 거부**(precomputed grid 필수), **5D 볼륨 거부**(4D만 지원) | 32채널 패딩 + `zeros` / precomputed grid로 부분 우회 |
 
 ---
 
@@ -146,11 +173,50 @@ https://github.com/user-attachments/assets/51630eed-96b6-46b4-a0f6-994eb2e16915
 
 </details>
 
-- **원본 다운로드:** [조작 정책 영상 13편(HF)](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/tree/main/rollouts) · [MAPush·decPLM 영상 3편(`media/`)](media) · [웹 클립 112편 갤러리](https://blackhole-vla-training.dla6415.chatgpt.site/native-port#films) · [오프라인 전체 영상 ZIP](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/resolve/c53086ffa0de43619e9139156b48d3258a710ba0/handoff/rollout-evidence.zip)
+- **원본 다운로드 · 전체 473편 색인:** [**22종 전 모델 Rollout 영상 전체 카탈로그 (`docs/rollout-videos.md`)**](docs/rollout-videos.md) · [조작 정책 영상 13편(HF)](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/tree/main/rollouts) · [MAPush·decPLM 3편(`media/`)](media) · [웹 갤러리(112편)](https://blackhole-vla-training.dla6415.chatgpt.site/native-port#films)
+
+> [!TIP]
+> **🤗 Hugging Face에서 바로 볼 수 있는 영상·아카이브:**
+> - [`rollouts/` 조작·VLA 영상 13편](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/tree/main/rollouts) — Hugging Face [모델·데이터 카드](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results#2-rollout-영상-바로-보기)에서 **22종 전 모델 영상을 인라인 `<video>` 플레이어로 바로 재생**
+> - [`reports/rollout-videos.csv`](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/reports/rollout-videos.csv) — 영상별 모델·스텝·성공 여부·프레임·길이·SHA-256·평가 조건
+> - [`handoff/rollout-evidence.zip`](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/resolve/c53086ffa0de43619e9139156b48d3258a710ba0/handoff/rollout-evidence.zip) — 웹 측정치 + 고유 영상 **93편(120경로)** 오프라인 일괄 다운로드
+
+### 22종 전 모델 Rollout 영상 즉시 보기 (총 473편 중 대표 링크)
+
+| 모델 | 바로 볼 수 있는 대표 Rollout 영상 (전부 라이브 MP4) | 전체 편수 |
+|---|---|---:|
+| **π₀** | 위 인라인 5편 · [TTNN 5/5 (ep0)](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-pi0-native-tt-tt-0.mp4) · [CPU vs TT 학습](https://blackhole-vla-training.dla6415.chatgpt.site/clips/native/pi0-training.mp4) | 29편 |
+| **OpenVLA 7B** | [전체 7B CPU 77성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/openrl-openvla-hf.mp4) vs [TTNN 250실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/openrl-openvla-native.mp4) · 96회([전](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-6-before.mp4)·[후](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-6-after.mp4)) · [4조합(TT→TT)](https://blackhole-vla-training.dla6415.chatgpt.site/clips/openrl/OpenVLA-tt-tt.mp4) | 12편 |
+| **OpenVLA-OFT** | [학습 전](https://blackhole-vla-training.dla6415.chatgpt.site/clips/demo/oft_torch-base-cpu-init0-0.mp4) · [학습 후](https://blackhole-vla-training.dla6415.chatgpt.site/clips/demo/oft_torch-tt-cpu-init0-0.mp4) · [4조합(Atlas 0~3)](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-oft-0.mp4) | 7편 |
+| **HumanVLA** | PhysX 관절 추적([학습 전](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-7-before.mp4)·[학습 후](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-7-after.mp4)) · [CPU→CPU](https://blackhole-vla-training.dla6415.chatgpt.site/clips/regression/human-motion-cpu-cpu-frame10.mp4) · [TT→CPU](https://blackhole-vla-training.dla6415.chatgpt.site/clips/regression/human-motion-tt-cpu-frame10.mp4) | 5편 |
+| **GR00T N1.5** | 보정층 2회([전](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-4-before.mp4)·[후](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-4-after.mp4)) · [4조합(Atlas 0~3)](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-groot-0.mp4) · [CPU 6회(ep0)](https://blackhole-vla-training.dla6415.chatgpt.site/clips/expert/groot-roll-cpu-0.mp4) | 12편 |
+| **VLA-Adapter** | [3경로 대조](https://blackhole-vla-training.dla6415.chatgpt.site/clips/native/adapter-threeway.mp4) · 합산 순서([CPU 280실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-cpu.mp4)·[NPU 131성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-npu.mp4)·[CPU쌍별합산 131성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/adapter-cpu-tree.mp4)) · 256회([전](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-5-before.mp4)·[후](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-5-after.mp4)) | 36편 |
+| **MergeVLA** | [학습 전](https://blackhole-vla-training.dla6415.chatgpt.site/clips/demo/merge_tall-base-cpu-init0-0.mp4) · [학습 후](https://blackhole-vla-training.dla6415.chatgpt.site/clips/demo/merge_tall-tt-cpu-init0-0.mp4) · [4조합(Atlas 0~3)](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-merge-0.mp4) | 7편 |
+| **Diffusion-VLA** | ALOHA 전이([초기 가중치](https://blackhole-vla-training.dla6415.chatgpt.site/clips/regression/divla-transfer-initial-cpu-seed0.mp4) · [NPU 학습 후](https://blackhole-vla-training.dla6415.chatgpt.site/clips/regression/divla-transfer-tt-cpu-seed0.mp4)) | 2편 |
+| **DexVLA** | ALOHA 전이([초기 가중치](https://blackhole-vla-training.dla6415.chatgpt.site/clips/regression/dexvla-transfer-initial-cpu-seed0.mp4) · [NPU 학습 후](https://blackhole-vla-training.dla6415.chatgpt.site/clips/regression/dexvla-transfer-tt-cpu-seed0.mp4)) | 2편 |
+| **EdgeVLA** | LIBERO 대체 디코더([초기](https://blackhole-vla-training.dla6415.chatgpt.site/clips/regression/edge-initial-cpu.mp4)·[NPU 학습 후](https://blackhole-vla-training.dla6415.chatgpt.site/clips/regression/edge-tt-cpu.mp4)) · [4조합(TT→TT)](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/openrl-edge-tt-tt.mp4) | 6편 |
+| **SmolVLA** | [공식 추론 CPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-smol-official-local-cpu.mp4) · [공식 추론 TTNN](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-smol-official-local-tt.mp4) · [4조합(TT→TT)](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-smol-tt-tt.mp4) · [베이스](https://blackhole-vla-training.dla6415.chatgpt.site/clips/expert/smol-base-0.mp4) | 7편 |
+| **DreamVLA** | [CPU→CPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-dream-cpu-cpu-0.mp4) · [CPU→TT](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-dream-cpu-tt-0.mp4) · [TT→CPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-dream-tt-cpu-0.mp4) · [TT→TT](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/libero-dream-tt-tt-0.mp4) | 4편 |
+| **RL4VLA** | [CPU→CPU](https://blackhole-vla-training.dla6415.chatgpt.site/clips/openrl/RL4VLA-cpu-cpu.mp4) · [CPU→TT](https://blackhole-vla-training.dla6415.chatgpt.site/clips/openrl/RL4VLA-cpu-tt.mp4) · [TT→CPU](https://blackhole-vla-training.dla6415.chatgpt.site/clips/openrl/RL4VLA-tt-cpu.mp4) · [TT→TT](https://blackhole-vla-training.dla6415.chatgpt.site/clips/openrl/RL4VLA-tt-tt.mp4) | 8편 |
+| **VLA-RFT** | [CPU→CPU](https://blackhole-vla-training.dla6415.chatgpt.site/clips/openrl/VLA-RFT-cpu-cpu.mp4) · [CPU→TT](https://blackhole-vla-training.dla6415.chatgpt.site/clips/openrl/VLA-RFT-cpu-tt.mp4) · [TT→CPU](https://blackhole-vla-training.dla6415.chatgpt.site/clips/openrl/VLA-RFT-tt-cpu.mp4) · [TT→TT](https://blackhole-vla-training.dla6415.chatgpt.site/clips/openrl/VLA-RFT-tt-tt.mp4) | 8편 |
+| **RLinf-VLA** | [CPU→CPU](https://blackhole-vla-training.dla6415.chatgpt.site/clips/openrl/RLinf-VLA-cpu-cpu.mp4) · [CPU→TT](https://blackhole-vla-training.dla6415.chatgpt.site/clips/openrl/RLinf-VLA-cpu-tt.mp4) · [TT→CPU](https://blackhole-vla-training.dla6415.chatgpt.site/clips/openrl/RLinf-VLA-tt-cpu.mp4) · [TT→TT](https://blackhole-vla-training.dla6415.chatgpt.site/clips/openrl/RLinf-VLA-tt-tt.mp4) | 8편 |
+| **ACT** | 위 인라인 3편 · ×8 전체 ACT([CPU→CPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/act-full-cpu-cpu.mp4)·[TT→CPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/act-full-tt-cpu.mp4)·[TT→TT](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/act-full-tt-tt.mp4)) | 20편 |
+| **Octo-Small** | 위 인라인 2편 · 2회 NPU([전](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-1-before.mp4)·[후](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-1-after.mp4)) · 128회 NPU([전](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-2-before.mp4)·[후](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-2-after.mp4)) · 128회 CPU([전](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-3-before.mp4)·[후](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-3-after.mp4)) | 31편 |
+| **Diffusion Policy** | 위 인라인 1편(PushT 199성공) · [4조합(CPU→CPU](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-diffusion-cpu-cpu.mp4) · [TT→TT)](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-diffusion-tt-tt.mp4) | 6편 |
+| **FlowPolicy** | 위 인라인 2편(Hammer 시드 42·43) · [4조합(TT→TT)](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-flow-tt-tt.mp4) · [확장(TT→TT)](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/robot-flow-extended-tt-tt.mp4) | 12편 |
+| **MAPush** | 위 인라인 1편(환경 2) · 상위 시드 2026([CPU 7,524성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/mapush-cpu.mp4)·[NPU 8,002실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/mapush-npu.mp4)) · [전체 227편](docs/rollout-videos.md#20-mapush-다중-로봇-협동-밀기-226편) | 227편 |
+| **decPLM** | 위 인라인 2편(시드 42100) · 시드 42102([CPU 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/decplm-cpu.mp4)·[NPU 재접촉](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/brief/media/decplm-npu.mp4)) · [전체 22편](docs/rollout-videos.md#21-decplm-양팔-협동-운반-20편) | 22편 |
+| **VLA-JEPA** | LIBERO Goal task 1([CPU 167스텝 성공](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/extra-jepa-cpu-libero_goal.mp4) vs [NPU 300스텝 실패](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/extra-jepa-tt-libero_goal.mp4)) | 2편 |
 
 ---
 
 ## 3. 모델별 포팅 코드와 실측 결과 (21종)
+
+> [!TIP]
+> **🤗 Hugging Face에서 바로 볼 수 있는 21종 결과·배열:**
+> - **Dataset Viewer(브라우저 검색·필터):** [`policy_comparison` (21종 비교표)](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/viewer/policy_comparison/results) · [`measured_metrics` (원시 측정값 783행)](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/viewer/measured_metrics/results)
+> - **출력·기울기·행동 배열 26,927개:** [`index/tensor-fields.csv.gz`](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/index/tensor-fields.csv.gz) · [`numeric/` 245개 SafeTensors 묶음](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/tree/main/numeric)
+> - **학습 변화량 파일 20개 (총 1,405개 텐서):** [`updates/`](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/tree/main/updates) · [`updates/index.json`](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/updates/index.json)
 
 ### 3.1 동일 가중치 Rollout 비교 (8종)
 
@@ -223,11 +289,13 @@ https://github.com/user-attachments/assets/51630eed-96b6-46b4-a0f6-994eb2e16915
 |---|---|---:|---|
 | **VLA-Adapter** · 최종층 256회 | CPU | **4/5 → 5/5** | 초기 상태 4 새로 성공(`280실패 → 137성공`). CPU·NPU 학습 가중치 6,279개 비트 일치. [전 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-5-before.mp4) · [후 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-5-after.mp4) · [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/adapter-256.json) |
 | **Octo-Small** · 보정층 2회 | NPU | **1/3 → 2/3** | 초기 상태 2가 시간 초과 → 224스텝 성공. [전 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-1-before.mp4) · [후 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-1-after.mp4) · [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/expert-summary.json) |
-| **Octo-Small** · 보정층 128회 | CPU / NPU | CPU **2/3 → 0/3**<br>NPU **1/3 → 0/3** | 보류 시연 10개 중 9개 행동 오차 감소에도 rollout 성공 하락(2회 실험과 훈련 데이터·배치 상이). [전 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-2-before.mp4) · [후 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-2-after.mp4) |
+| **Octo-Small** · 보정층 128회 | CPU / NPU | CPU **2/3 → 0/3**<br>NPU **1/3 → 0/3** | 보류 시연 10개 중 9개 행동 오차 감소에도 rollout 성공 하락(2회 실험과 훈련 데이터·배치 상이). NPU([전](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-2-before.mp4)·[후](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-2-after.mp4)) · CPU([전](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-3-before.mp4)·[후](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-3-after.mp4)) |
 | **GR00T N1.5** · LIBERO 보정층 2회 | CPU | **3/3 → 2/3** | 훈련 손실 `0.019144 → 0.012917` 감소. [전 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-4-before.mp4) · [후 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-4-after.mp4) |
 | **OpenVLA 7B** · 행동 토큰 출력층 96회 | CPU | **1/1 → 1/1** | 같은 과제 `82 → 85스텝`. [전 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-6-before.mp4) · [후 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-6-after.mp4) · [기록](https://blackhole-vla-training.dla6415.chatgpt.site/data/openrl-summary.json) |
+| **HumanVLA** · PhysX 관절 추적 | CPU PhysX | 관절 오차 **0.3015 → 0.2996 rad** | 평지 가구 없는 60스텝 추적(원래 HITR 가구 이동은 미측정). [전 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-7-before.mp4) · [후 영상](https://blackhole-vla-training.dla6415.chatgpt.site/clips/pair-7-after.mp4) |
 
 - **MAPush 중간 정책(학습 장치만 교체 · CPU 300환경 평가):** CPU 학습 **169/300**, NPU 학습 **163/300** (CPU학습만 성공 16, NPU학습만 성공 10). ([비교표](reports/model-comparison.csv))
+- **🤗 Hugging Face에서 볼 수 있는 학습 전후 가중치 변화량 파일(20개 · 총 1,405개 텐서):** [`updates/`](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/tree/main/updates)에 π₀(4개), VLA-Adapter(3개), MergeVLA(3개), OpenVLA-OFT(3개), MAPush Adam(2개), RDT2-FM 50~250스텝(5개)의 학습 변화량(`.safetensors.zst`)과 기준 해시([`updates/index.json`](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/updates/index.json))가 있습니다.
 
 <details>
 <summary><strong>나머지 모델의 학습 전후 rollout 및 원 논문 과제 미측정 사례</strong></summary>
@@ -253,12 +321,12 @@ https://github.com/user-attachments/assets/51630eed-96b6-46b4-a0f6-994eb2e16915
 
 | 트랙 | 실험 내용 및 실측 결과 | 코드 · 리포트 |
 |---|---|---|
-| **RDT2-FM / VQ + Qwen2.5-VL 검토** | • 자체 TTML/TTNN 구현 + 단독 TTNN(`ttest/rdt2-tenstorrent`, 스테레오 112²/384² MAE `0.00043`/`0.00045`, ALOHA 600스텝 NPU 관측 재계산 12,000개 통과, 양쪽 보상 0/4) + `changh95/rdt2-base-p150` 실측(위치 최대차 공개 worker `0.502 mm` vs 자체 TTML `5.526 mm`, 직접차 `5.300 mm`).<br>• Qwen2.5-VL 14층 검토: 상대 L2 Q `0.99%`, K `0.59%`, V `1.96%`(최대 절대차 `0.371`).<br>• 실험 보고서 796개 · 110,882행 측정치 수록. | [`workspace/workspace/RDT2/tenstorrent`](workspace/workspace/RDT2/tenstorrent) · [`workspace/workspace/ttest/rdt2-tenstorrent`](workspace/workspace/ttest/rdt2-tenstorrent/README.md) · [`reports/rdt2-qwen-review/ISSUE_REPORT_ko.txt`](reports/rdt2-qwen-review/ISSUE_REPORT_ko.txt) · [`reports/rdt2-measurements.csv.gz`](reports/rdt2-measurements.csv.gz) · [`experiments/rdt-paper-cpu`](experiments/rdt-paper-cpu) · [`experiments/rdt2-assets`](experiments/rdt2-assets) |
-| **VLA-JEPA (Galaxy 패치 & 학습)** | • Galaxy 코어 격자 폭 ≤12 패치 적용 후 LIBERO 4개 suite task 0에서 CPU·NPU 모두 **4/4**, task 1에서 NPU **3/4**(Goal 에피소드 CPU `167스텝` 성공 vs NPU `300스텝` 실패).<br>• Teacher-flow 학습(CPU vs NPU) 비교 및 체크포인트 복원 도구 포함. | [`workspace/vla-jepa-rollout`](workspace/vla-jepa-rollout) · [`workspace/vla-jepa-training`](workspace/vla-jepa-training) · [`reports/changh95-comparison.json`](reports/changh95-comparison.json) |
+| **RDT2-FM / VQ + Qwen2.5-VL 검토** | • 자체 TTML/TTNN 구현 + 단독 TTNN(`ttest/rdt2-tenstorrent`, 스테레오 112²/384² MAE `0.00043`/`0.00045`, ALOHA 600스텝 NPU 관측 재계산 12,000개 통과, 양쪽 보상 0/4) + `changh95/rdt2-base-p150` 실측(위치 최대차 공개 worker `0.502 mm` vs 자체 TTML `5.526 mm`, 직접차 `5.300 mm`).<br>• Qwen2.5-VL 14층 검토: 상대 L2 Q `0.99%`, K `0.59%`, V `1.96%`(최대 절대차 `0.371`).<br>• **🤗 HF 제공:** 796개 보고서 **110,882행** + 50~250스텝 학습 변화량 **5개**. | [`workspace/workspace/RDT2/tenstorrent`](workspace/workspace/RDT2/tenstorrent) · [`workspace/workspace/ttest/rdt2-tenstorrent`](workspace/workspace/ttest/rdt2-tenstorrent/README.md) · [`reports/rdt2-qwen-review/ISSUE_REPORT_ko.txt`](reports/rdt2-qwen-review/ISSUE_REPORT_ko.txt) · [`reports/rdt2-measurements.csv.gz`](reports/rdt2-measurements.csv.gz) · [HF 110,882행](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/reports/rdt2-measurements.csv.gz) · [HF 학습 변화량 5개](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/tree/main/updates) |
+| **VLA-JEPA (Galaxy 패치 & 학습)** | • Galaxy 코어 격자 폭 ≤12 패치 적용 후 LIBERO 4개 suite task 0에서 CPU·NPU 모두 **4/4**, task 1에서 NPU **3/4**(Goal 에피소드 CPU `167스텝` 성공 vs NPU `300스텝` 실패 — [CPU 영상](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/extra-jepa-cpu-libero_goal.mp4) · [NPU 영상](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/extra-jepa-tt-libero_goal.mp4)).<br>• **🤗 HF 제공:** 고정 리비전 `handoff/`에 학습 체크포인트 변경분 10종 보관. | [`workspace/vla-jepa-rollout`](workspace/vla-jepa-rollout) · [`workspace/vla-jepa-training`](workspace/vla-jepa-training) · [`reports/changh95-comparison.json`](reports/changh95-comparison.json) · [HF `handoff/`](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/tree/c53086ffa0de43619e9139156b48d3258a710ba0/handoff) |
 | **`tt_isaac` (Blackhole 물리 엔진 포트)** | • **2,117개 파일** 규모의 MuJoCo/Isaac 물리 시뮬레이터 포팅(Broadphase, Native CCD, TGS, Newton, FP64 Double-Double Cholesky/SFPU, L1 상주 그룹 분해).<br>• 160개 SPD 시스템과 64×16 궤적에서 정확도 통과했으나 NPU **`67.2–71.8 env-step/s`** vs CPU **`10,129–11,919 env-step/s`** (비율 `0.0056–0.0071×`). | [`workspace/workspace/tt_isaac`](workspace/workspace/tt_isaac) |
 | **`tt_smolvla` (4칩 물리제약 LIBERO 사후학습)** | • `lerobot/smolvla_base` VLM 동결 + 4칩 1×4 메시 하이브리드 TT-NN/CPU로 MuJoCo 10스텝 궤적 제약(관절·EEF VJP) 포함 **1,000스텝** 사후학습.<br>• **400회 실제 폐루프 평가**(Spatial·Object·Goal·Long 각 100회): 총 **0/400 (0%)** 성공, 총 평가 7시간 27분 18초(배치 20개 행동 청크 1회 예측 평균 `38.742초`, p95 `40.997초`, 10스텝마다 재계획). | [`workspace/workspace/tt_smolvla`](workspace/workspace/tt_smolvla) |
 | **TD-MPC2 월드 모델 & 커널 조사** | • HumanoidBench TD-MPC2(9,056 params) 3스텝 언롤에서 첫 Adam 전 기울기 5,494개 비유한, LayerNorm 3곳 교체 후 4회차 폭주.<br>• 선형대수 22종(`cholesky`/`svdvals`/`cumsum`) 및 TTNN 0.79 vs 0.82 학습 커널(`embedding_bw`, `gelu_bw`, `prod_bw`, `pow_bw`, SDPA) 실측. | [`experiments/fp32-nov29/kernel-audit/world/README.md`](experiments/fp32-nov29/kernel-audit/world/README.md) · [`experiments/fp32-nov29/kernel-survey/algebra/README.md`](experiments/fp32-nov29/kernel-survey/algebra/README.md) · [`experiments/fp32-nov29/kernel-survey/training/README.md`](experiments/fp32-nov29/kernel-survey/training/README.md) |
-| **MAPush Adam 위치 고정 대조** | • 동일 고정 기울기 10에포크 CPU vs XLA Adam 240행 대조(1에포크 policy 최대차 `2.98×10⁻⁸`). | [`experiments/marl-nov27/adam_control/fixed_adam.py`](experiments/marl-nov27/adam_control/fixed_adam.py) · [`reports/mapush-adam-epochs.csv`](reports/mapush-adam-epochs.csv) |
+| **MAPush Adam 위치 고정 대조** | • 동일 고정 기울기 10에포크 CPU vs XLA Adam 240행 대조(1에포크 policy 최대차 `2.98×10⁻⁸`).<br>• **🤗 HF 제공:** 에포크별 240행 CSV + CPU/XLA 변화량 파일 2개(각 60텐서). | [`experiments/marl-nov27/adam_control/fixed_adam.py`](experiments/marl-nov27/adam_control/fixed_adam.py) · [`reports/mapush-adam-epochs.csv`](reports/mapush-adam-epochs.csv) · [HF 240행 CSV](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/reports/mapush-adam-epochs.csv) · [HF Adam 변화량](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/tree/main/updates) |
 
 ---
 
@@ -277,6 +345,7 @@ https://github.com/user-attachments/assets/51630eed-96b6-46b4-a0f6-994eb2e16915
 
 - **16 MiB 연속 복사 실효 대역폭:** H→D ×1 `3.22 GB/s` / ×8 **`24.86 GB/s`**, D→H ×1 `3.13 GB/s` / ×8 **`22.72 GB/s`**.
 - [MAPush 원시 CSV](reports/mapush-pcie-x8-latency.csv) · [Attention ×8/×1 실측 및 PCIe 증명](experiments/fp32-nov29/latency-x8/attention/README.md) · [MAPush ×8/×1 실측](experiments/fp32-nov29/latency-x8/policy/README.md)
+- **🤗 Hugging Face에서 볼 수 있는 지연시간 자료:** [`reports/mapush-pcie-x8-latency.csv`](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/reports/mapush-pcie-x8-latency.csv)
 
 ---
 
@@ -302,17 +371,18 @@ cd tenstorrent-robotics-workspace
 
 ---
 
-## 9. `changh95` 공개 포트와 실제 사용한 코드
+## 9. `changh95` 공개 포트에서 가져와 사용한 코드 (4종)
 
-| 모델 | 실제 사용한 코드 | 공개 포트와 대조한 결과 |
+[`changh95` 공개 모델](https://huggingface.co/changh95)에서 실제로 코드를 가져와 실행·대조한 4종만 정리했습니다.
+
+| 모델 | `changh95`에서 가져온 코드 | 실측·대조 결과 |
 |---|---|---|
-| **GR00T N1.5** | 공개 포트의 CPU FP32 참조 구현 실행(위 학습 표는 별도 LIBERO 보정층) | 공개 CPU 구현 vs NVIDIA FP32 기준 최대차 **0.00000119 rad** (로컬 NPU 전체 실행 0회) |
-| **π₀ / π₀.₅** | 위 π₀ 영상 5편은 원본 openpi JAX; 공개 π₀.₅는 별도 CPU 참조 실행 | 동일 관측 24개 CPU 출력 vs 배포자 단일 칩 NPU 평균 상관계수 **0.999862** (8칩 **0.999963**) |
-| **OpenVLA · SmolVLA** | Tenstorrent 조직 `tt-metal` TTNN 구현 사용 | 동일 이름의 `changh95` 전용 배포판 미확인, 직접 비교 미측정 |
-| **RDT2-FM** (21종 외) | 공개 worker와 자체 TTML을 실제 NPU에서 비교 | TwoArmLift 0/3; UR5e 예측 위치 최대차 공개 worker↔자체 TTML **5.300 mm**. [기록](reports/rdt2-measurements.csv.gz) |
-| **VLA-JEPA** (21종 외) | 공개 p150 포트에 Galaxy 코어 격자 패치 적용 | LIBERO 4개 suite task 0 CPU·NPU **4/4**; task 1 Goal **CPU 167성공 vs NPU 300실패** |
+| **GR00T N1.5** | [`changh95/GR00T-N1.5-3B-p150`](https://huggingface.co/changh95/GR00T-N1.5-3B-p150/tree/a6a958d29f2a00ac3d608a667bd8f1d31cb49e15)의 CPU FP32 참조 구현 실행 *(21종 표의 LIBERO 보정층은 별도 실험)* | 공개 CPU 구현 vs NVIDIA FP32 기준 최대차 **0.00000119 rad** (50프레임 MSE `0.040352 rad²`, 로컬 NPU 전체 실행 0회) |
+| **π₀.₅** | [`changh95/pi05-base-bh-galaxy`](https://huggingface.co/changh95/pi05-base-bh-galaxy/tree/92e1864fc0f369124a90017c972f3bf053fc1d63) · [`changh95/pi05-base-p150`](https://huggingface.co/changh95/pi05-base-p150/tree/e2326a459d60574b739a853da6bda15e5049777a) CPU 참조 구현 및 배포자 NPU 출력 대조 *(위 π₀ 영상 5편은 원본 openpi JAX)* | 동일 관측 24개 CPU 출력 vs 배포자 단일 칩 NPU 평균 상관계수 **0.999862** (8칩 **0.999963**) |
+| **RDT2-FM** | [`changh95/rdt2-base-p150`](https://huggingface.co/changh95/rdt2-base-p150/tree/93e0e03be45ac35e4f6967b6d4ef8dee08db2981)의 최적화 worker·TTNN 추론 실측 및 학습 앞단 재사용 | TwoArmLift 0/3; UR5e 예측 위치 최대차 공개 worker `0.502 mm` vs 자체 TTML `5.526 mm`(직접차 **5.300 mm**). [HF 기록](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/reports/rdt2-measurements.csv.gz) |
+| **VLA-JEPA** | [`changh95/vla-jepa-base-p150`](https://huggingface.co/changh95/vla-jepa-base-p150/tree/43fb87df5edfe1e1362238733760f28fea25a763)의 CPU 참조 및 NPU megakernel에 Galaxy 코어 격자 폭 ≤12 패치 적용 | LIBERO 4개 suite task 0 CPU·NPU **4/4**; task 1 NPU **3/4** (Goal **CPU 167성공 vs NPU 300실패** — [CPU 영상](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/extra-jepa-cpu-libero_goal.mp4) · [NPU 영상](https://blackhole-vla-research-atlas.dla6415.chatgpt.site/media/extra-jepa-tt-libero_goal.mp4)) |
 
-- [21종별 포트 출처·가중치·실행 코드 상세](docs/changh95-ports.md) · [비교값·소스 해시](reports/changh95-comparison.json) · [재검산 스크립트](scripts/check_changh95.py)
+- [4종 상세 기록](docs/changh95-ports.md) · [비교값·소스 해시](reports/changh95-comparison.json) · [재검산 스크립트](scripts/check_changh95.py)
 
 ---
 
@@ -322,7 +392,7 @@ cd tenstorrent-robotics-workspace
 
 | 최상위 디렉터리 | 규모 | 수록된 모든 구성 요소와 역할 |
 |---|---:|---|
-| [`docs/`](docs) | 3파일 | [`reproduce.md`](docs/reproduce.md)(CPU·Blackhole 재현 가이드) · [`changh95-ports.md`](docs/changh95-ports.md)(공개 포트 전수 대조) · [`server-handoff.md`](docs/server-handoff.md)(서버 없이 전체 복원 안내) |
+| [`docs/`](docs) | 4파일 | [`reproduce.md`](docs/reproduce.md)(CPU·Blackhole 재현 가이드) · [`rollout-videos.md`](docs/rollout-videos.md)(**22종 전 모델 rollout 영상 473편 전체 카탈로그**) · [`changh95-ports.md`](docs/changh95-ports.md)(`changh95`에서 가져온 4종 대조) · [`server-handoff.md`](docs/server-handoff.md)(서버 없이 전체 복원 안내) |
 | [`experiments/`](experiments) | 9폴더 (1,285파일) | [`fp32-nov29/`](experiments/fp32-nov29)(508: `mid`, `upper`, `decplm`, `policies-b/c`, `tasks`, `kernel-audit`, `kernel-survey`, `latency-x8`) · [`port-nov30/`](experiments/port-nov30)(280: `threeway`, `device-only-kernels`, `demo`, `expert`, `openrl`, `regression`) · [`marl-nov25/`](experiments/marl-nov25)(140) · [`vla7/`](experiments/vla7)(105) · [`rdt2-assets/`](experiments/rdt2-assets)(94) · [`marl-nov27/`](experiments/marl-nov27)(88: `adam_control/fixed_adam.py`) · [`vla-web-replays/`](experiments/vla-web-replays)(63) · [`rdt-paper-cpu/`](experiments/rdt-paper-cpu)(4) · [`ttest-fresh/`](experiments/ttest-fresh)(3) |
 | [`media/`](media) | 3파일 | [`mapush-seed0-env2.mp4`](media/mapush-seed0-env2.mp4) · [`decplm-cpu--cpu-42100.mp4`](media/decplm-cpu--cpu-42100.mp4) · [`decplm-tt-xla--tt-xla-42100.mp4`](media/decplm-tt-xla--tt-xla-42100.mp4) |
 | [`patches/`](patches) | 18파일 | [`tt-metal-36dc937/`](patches/tt-metal-36dc937/local_changes.patch)(2) · [`tt-metal-825e70b/openvla-pi0.patch`](patches/tt-metal-825e70b/openvla-pi0.patch) · [`workspace/state/rdt2/metal-runtime-36dc937/`](patches/workspace/state/rdt2/metal-runtime-36dc937)(Qwen2.5-VL·TTML 13개 패치) · [decPLM rewards 패치](patches/workspace/workspace/Decentralized-Pinch-Lift-Move/drail_extensions/drail_extensions/research_bikram/mdp/rewards.py.patch) · [RDT2 train.py 패치](patches/workspace/workspace/RDT2/train.py.patch) |
@@ -331,3 +401,5 @@ cd tenstorrent-robotics-workspace
 | [`sources/`](sources) | 6파일 | [`repositories.tsv`](sources/repositories.tsv) · [`download-sources.csv`](sources/download-sources.csv) · [`file-hash-matches.csv`](sources/file-hash-matches.csv) · [`upstream-assets.tsv.gz`](sources/upstream-assets.tsv.gz) · [`backup-examples.tsv`](sources/backup-examples.tsv) · [`vla-upstream-checkouts.tsv`](sources/vla-upstream-checkouts.tsv) |
 | [`tools/`](tools) | 11파일 | [`tools/public_results/`](tools/public_results/README.md) — HF 공개 수치 배열 선별·생성·복원([`read_result.py`](tools/public_results/read_result.py))·검증 스크립트 11개 |
 | [`workspace/`](workspace) | 4폴더 (2,785파일) | [`workspace/scripts/`](workspace/scripts)(9: 컨테이너 스모크 테스트) · [`vla-jepa-rollout/`](workspace/vla-jepa-rollout)(8) · [`vla-jepa-training/`](workspace/vla-jepa-training)(37) · `workspace/workspace/`(2,731: [`tt_isaac/`](workspace/workspace/tt_isaac) 2,117파일, [`RDT2/`](workspace/workspace/RDT2/tenstorrent) 482파일, [`Decentralized-Pinch-Lift-Move/`](workspace/workspace/Decentralized-Pinch-Lift-Move/decplm_mujoco) 102파일, [`tt_smolvla/`](workspace/workspace/tt_smolvla) 20파일, [`ttest/rdt2-tenstorrent/`](workspace/workspace/ttest/rdt2-tenstorrent/README.md) 10파일) |
+
+- **🤗 Hugging Face에서 볼 수 있는 전체 외부 출처·단일 배열 복원 자료:** [외부 출처 81개(`sources/download-sources.csv`)](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/sources/download-sources.csv) · [SHA-256 대조 127개(`sources/file-hash-matches.csv`)](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/sources/file-hash-matches.csv) · [단일 배열 즉시 복원(`read_result.py`)](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results#수치-결과-하나-복원하기) · [전체 체크섬(`SHA256SUMS`)](https://huggingface.co/datasets/dla020501/tenstorrent-robotics-experiment-results/blob/main/SHA256SUMS)
